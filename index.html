@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Team statistics</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --navy: #0b1c3a;
+      --blue: #1a5fb4;
+      --blue-dark: #154a8c;
+      --mint: #1bbf8a;
+      --text: #1d1d1f;
+      --muted: #5b6472;
+      --line: #e6e8ee;
+      --paper: #ffffff;
+      --page: #f4f6f9;
+      --accent: #e85d04;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
+    body {
+      font-family: "Source Sans 3", "Segoe UI", sans-serif;
+      color: var(--text);
+      background: var(--page);
+      line-height: 1.55;
+    }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { color: var(--blue-dark); text-decoration: underline; }
+
+    .topbar {
+      background: var(--blue);
+      color: #fff;
+      font-size: 0.78rem;
+      letter-spacing: 0.04em;
+    }
+    .topbar-inner, .brand-inner, .nav-inner, .page-wrap, .footer-inner {
+      width: min(1600px, calc(100% - 2rem));
+      margin: 0 auto;
+    }
+    .topbar-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      min-height: 36px;
+      gap: 1rem;
+    }
+    .topbar span { opacity: 0.92; }
+    .top-social { display: flex; gap: 0.85rem; }
+    .top-social a { color: #fff; text-decoration: none; font-weight: 700; }
+    .top-social a:hover { color: #dbeafe; }
+
+    .site-brand {
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+      padding: 1.15rem 0 1.05rem;
+    }
+    .brand-inner { text-align: center; }
+    .logo {
+      display: inline-block;
+      font-family: Oswald, Impact, sans-serif;
+      font-size: clamp(2rem, 5vw, 3.1rem);
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--navy);
+      line-height: 0.95;
+      text-decoration: none;
+    }
+    .logo:hover { color: var(--navy); text-decoration: none; }
+    .logo span { color: var(--blue); }
+    .tagline {
+      margin: 0.28rem 0 0;
+      font-size: 0.72rem;
+      letter-spacing: 0.34em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .site-nav {
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      min-height: 52px;
+    }
+    .nav-tools { display: flex; align-items: center; justify-content: flex-end; gap: 0.7rem; width: 100%; }
+
+    .page-wrap { padding: 1.15rem 0 3rem; }
+    .layout { display: block; }
+    .entry {
+      background: var(--paper);
+      border: 1px solid var(--line);
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.05);
+      padding: 1.35rem 1.4rem 1.8rem;
+    }
+    .kicker {
+      color: var(--accent);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      margin: 0 0 0.35rem;
+    }
+    .kicker::before {
+      content: "";
+      display: inline-block;
+      width: 0.55rem;
+      height: 0.55rem;
+      background: var(--accent);
+      margin-right: 0.4rem;
+      transform: translateY(-1px);
+    }
+    h1, h2, h3, h4 {
+      font-family: Oswald, "Source Sans 3", sans-serif;
+      letter-spacing: 0.01em;
+      color: var(--navy);
+    }
+    h1 {
+      font-size: clamp(1.9rem, 4vw, 2.7rem);
+      font-weight: 600;
+      margin: 0 0 0.55rem;
+      line-height: 1.15;
+      text-transform: uppercase;
+    }
+    h2, h3 { margin: 1.15rem 0 0.45rem; }
+    .team-title { font-size: 2rem; margin: 0.35rem 0 0.45rem; text-transform: uppercase; }
+    .section { font-size: 1.15rem; border-bottom: 2px solid var(--navy); display: inline-block; padding-bottom: 0.12rem; }
+    .subtle, .caption { color: var(--muted); }
+    #intro { font-size: 1.02rem; max-width: 62ch; }
+    #summary { font-size: 0.88rem; }
+    .hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+    .lang-switch {
+      display: flex;
+      flex: none;
+      border: 1px solid var(--line);
+      overflow: hidden;
+    }
+    .lang-switch button {
+      background: #fff;
+      color: var(--muted);
+      border: 0;
+      padding: 0.4rem 0.75rem;
+      cursor: pointer;
+      font-weight: 750;
+      letter-spacing: 0.04em;
+    }
+    .lang-switch button[aria-pressed="true"] {
+      background: var(--navy);
+      color: #fff;
+    }
+    .search-wrap { position: relative; margin-top: 0.4rem; }
+    #search-label { font-weight: 700; color: var(--navy); }
+    .search {
+      width: 100%;
+      margin-top: 0.45rem;
+      padding: 0.85rem 1rem;
+      border: 1px solid #cfd5e0;
+      background: #fff;
+      color: var(--text);
+      font-size: 1rem;
+      font-family: inherit;
+    }
+    .search:focus {
+      outline: 2px solid rgba(26, 95, 180, 0.28);
+      border-color: var(--blue);
+    }
+    .results {
+      position: absolute;
+      z-index: 20;
+      left: 0;
+      right: 0;
+      top: calc(100% + 0.2rem);
+      display: flex;
+      flex-direction: column;
+      max-height: 18rem;
+      overflow: auto;
+      margin: 0;
+      padding: 0.25rem;
+      background: #fff;
+      border: 1px solid var(--line);
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.12);
+    }
+    .results[hidden] { display: none; }
+    .result {
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+      padding: 0.72rem 0.85rem;
+      cursor: pointer;
+      font: inherit;
+    }
+    .result:hover, .result:focus, .result[aria-selected="true"] {
+      background: #eef4fb;
+      outline: none;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.7rem; }
+    .chip {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--navy);
+      padding: 0.38rem 0.75rem;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 650;
+    }
+    .chip:hover { border-color: var(--blue); color: var(--blue); }
+    .notice {
+      background: #eef5ff;
+      border-left: 4px solid var(--blue);
+      padding: 0.85rem 1rem;
+      margin: 0.8rem 0;
+    }
+    .insight {
+      background: #fff7ed;
+      border-left: 4px solid var(--accent);
+      padding: 0.8rem 1rem;
+      color: #7c2d12;
+      font-weight: 650;
+    }
+    .pills { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .opponents {
+      margin: 0.9rem 0 0.2rem;
+      background: #f8fafc;
+      border: 1px solid var(--line);
+      padding: 0.75rem 1rem 0.9rem;
+    }
+    .opponents summary { cursor: pointer; font-weight: 750; color: var(--navy); }
+    .opponent-groups { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 1.5rem; margin-top: 0.85rem; }
+    .opponent-groups h4 {
+      margin: 0 0 0.35rem;
+      color: var(--muted);
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-family: "Source Sans 3", sans-serif;
+    }
+    .opponent-groups ol { margin: 0; padding-left: 1.2rem; }
+    .opponent-groups li { margin: 0.22rem 0; }
+    .opponent-groups a { font-weight: 700; }
+    .pill { border: 1px solid; padding: 0.28rem 0.7rem; font-size: 0.82rem; font-weight: 650; }
+    .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.7rem; margin: 0.8rem 0 1rem; }
+    .metric { background: #f8fafc; border: 1px solid var(--line); padding: 0.7rem 0.9rem; }
+    .metric-label { display: block; color: var(--muted); font-size: 0.85rem; }
+    .metric-value { font-size: 1.6rem; font-variant-numeric: tabular-nums; color: var(--navy); font-weight: 700; }
+    .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; }
+    .chart {
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: #fbfcfe;
+      padding: 0.35rem;
+    }
+    .chart .js-plotly-plot,
+    .chart .plot-container,
+    .chart .svg-container { max-width: 100% !important; }
+    .toggle { display: flex; gap: 0.6rem; align-items: center; margin: 1.2rem 0; font-weight: 650; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; padding: 0.62rem 0.5rem; border-bottom: 1px solid var(--line); }
+    th {
+      color: #fff;
+      font-weight: 650;
+      background: var(--navy);
+    }
+    table tr:nth-child(even) td { background: #f7f9fc; }
+    table tr:hover td { background: #eef4fb; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); }
+
+    .site-footer {
+      background: var(--navy);
+      color: #c9d3e3;
+      padding: 1.6rem 0 1.3rem;
+      margin-top: 0.5rem;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      gap: 1.2rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .site-footer a { color: #fff; font-weight: 700; }
+    .site-footer small { color: #93a1b8; }
+
+    @media (max-width: 800px) {
+      .charts, .opponent-groups { grid-template-columns: 1fr; }
+      .hero { flex-wrap: wrap; }
+    }
+    @media (max-width: 560px) {
+      .metrics { grid-template-columns: 1fr 1fr; }
+      .entry { padding: 1rem 0.85rem 1.3rem; }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <span>Team Stats · EuroLeague · EuroCup · BCL · Domestic</span>
+      <div class="top-social">
+        <a href="https://www.instagram.com/thesixthmansa" rel="noopener">Instagram</a>
+        <a href="mailto:christosbellos02@gmail.com">Email</a>
+      </div>
+    </div>
+  </div>
+  <header class="site-brand">
+    <div class="brand-inner">
+      <a class="logo" href="index.html">THE SIXTH <span>MAN</span></a>
+      <p class="tagline">Sports Analytics</p>
+    </div>
+  </header>
+  <nav class="site-nav" id="site-nav" aria-label="Language">
+    <div class="nav-inner">
+      <div class="nav-tools">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" id="lang-el" data-lang="el" aria-pressed="false">ΕΛ</button>
+          <button type="button" id="lang-en" data-lang="en" aria-pressed="true">EN</button>
+        </div>
+      </div>
+    </div>
+  </nav>
+  <div class="page-wrap">
+    <div class="layout">
+      <article class="entry">
+        <main>
+          <div class="hero">
+            <div>
+              <p id="kicker" class="kicker">European Leagues · Domestic Leagues</p>
+              <h1 id="page-title">Team statistics</h1>
+            </div>
+          </div>
+          <p id="intro" class="subtle">The page shows the 2026-27 season in three views: combined, the European competition only, and the domestic league only. The combined average is weighted only within that season. Last year's matching round stays a separate option.</p>
+          <p id="summary" class="caption"></p>
+          <div id="load-error" class="notice" hidden>Statistics did not load. Open the page from the site, not as a standalone file.</div>
+          <div class="search-wrap">
+            <label id="search-label" for="team-search">Search for a team</label>
+            <input id="team-search" class="search" placeholder="e.g. Olympiacos, Real Madrid, Partizan" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="team-results">
+            <div id="team-results" class="results" role="listbox" hidden></div>
+          </div>
+          <div id="empty-state" class="notice" hidden>No statistics available</div>
+          <p id="pick-hint" class="subtle">Pick a team to see the averages and the charts.</p>
+          <div id="cross-picks" class="chips" aria-label="Teams with Europe and a domestic league in 2025-26"></div>
+          <section id="current-season"></section>
+          <label class="toggle">
+            <input id="show-previous" type="checkbox">
+            <span id="previous-label">Show 2025-26 stats through the same round</span>
+          </label>
+          <section id="previous-season"></section>
+        </main>
+      </article>
+    </div>
+  </div>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div>
+        <strong>The Sixth Man</strong>
+        <div>Athens, Greece</div>
+      </div>
+      <div>
+        <a href="mailto:christosbellos02@gmail.com">Email</a>
+        ·
+        <a href="https://www.instagram.com/thesixthmansa" rel="noopener">Instagram</a>
+      </div>
+      <small>© 2026 The Sixth Man Sports Analytics</small>
+    </div>
+  </footer>
+  <script>
+    (function () {
+      if (window.Plotly && Plotly.newPlot) {
+        const original = Plotly.newPlot.bind(Plotly);
+        Plotly.newPlot = function (gd, data, layout, config) {
+          if (layout) {
+            layout.font = Object.assign({ family: "Source Sans 3, Arial, sans-serif" }, layout.font, { color: "#222" });
+            if (layout.title && typeof layout.title === "object") {
+              layout.title.font = Object.assign({}, layout.title.font, { color: "#0b1c3a" });
+            }
+            layout.yaxis = Object.assign({}, layout.yaxis, { gridcolor: "#eceff4" });
+            if (layout.polar) {
+              layout.polar = Object.assign({}, layout.polar, {
+                angularaxis: Object.assign({}, layout.polar.angularaxis, { gridcolor: "#d9dee8" })
+              });
+            }
+          }
+          return original(gd, data, layout, config);
+        };
+      }
+    })();
+  </script>
+  <script src="stats.js"></script>
+</body>
+</html>
