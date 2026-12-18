@@ -11,6 +11,7 @@ from database import (
     get_team_stats,
     init_db,
     list_cross_competition_teams,
+    list_league_status,
     list_played_opponents,
     list_team_names,
 )
@@ -156,6 +157,10 @@ def build_payload(db_path: Path | None = None) -> dict:
         "previous_rows": summary["previous_rows"],
         "refreshed_at": summary["refreshed_at"],
         "cross": list_cross_competition_teams(PREVIOUS_SEASON, db_path),
+        "league_status": {
+            code: {"last_ok_at": item.get("last_ok_at"), "ok": bool(item.get("ok", True)), "max_gp": item.get("max_gp")}
+            for code, item in list_league_status(CURRENT_SEASON, db_path).items()
+        },
         "leagues": LEAGUE_META,
         "log_fields": list(LOG_FIELDS),
         "teams": teams,

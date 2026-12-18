@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import time
 import urllib.request
@@ -38,6 +39,15 @@ BROWSER_HEADERS = {
 }
 
 READER_PREFIX = "https://r.jina.ai/"
+# r.jina.ai allows about 20 requests a minute without a key. Pace the requests
+# so the 17 RealGM leagues do not run into HTTP 429 half-way through a refresh.
+# A free key from https://jina.ai in the JINA_API_KEY variable lifts the limit.
+JINA_API_KEY = os.environ.get("JINA_API_KEY", "").strip()
+JINA_MIN_INTERVAL = 0.4 if JINA_API_KEY else 3.4
+REALGM_MIN_INTERVAL = 1.0
+# Set REALGM_BROWSER=1 to read RealGM through a real Chrome window (needs
+# `pip install playwright`). It is the most reliable answer to Cloudflare.
+USE_BROWSER = os.environ.get("REALGM_BROWSER", "").strip().lower() in {"1", "true", "yes"}
 
 EUROLEAGUE_PLAYERS_URL = (
     "https://www.euroleaguebasketball.net/en/euroleague/stats/players/"
@@ -510,7 +520,19 @@ def annotate(frame: pd.DataFrame, league: dict[str, str], source_name: str) -> p
     return annotated[OUTPUT_COLUMNS]
 
 
+_last_request: dict[str, float] = {}
+
+
+def _pace(key: str, interval: float) -> None:
+    """Wait until at least ``interval`` seconds have passed since the last request for ``key``."""
+    wait = _last_request.get(key, 0.0) + interval - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _last_request[key] = time.monotonic()
+
+
 def _fetch_direct(url: str) -> str | None:
+    _pace("realgm", REALGM_MIN_INTERVAL)
     try:
         response = _session.get(url, timeout=20)
     except requests.RequestException as exc:
@@ -528,41 +550,112 @@ def _fetch_direct(url: str) -> str | None:
     return response.text
 
 
+def _retry_after(response: requests.Response | None, default: float) -> float:
+    try:
+        return min(max(float(response.headers.get("Retry-After", default)), 1.0), 90.0)  # type: ignore[union-attr]
+    except (AttributeError, TypeError, ValueError):
+        return default
+
+
 def _fetch_rendered(url: str) -> str:
     last_error = "Ο πίνακας στατιστικών δεν ήταν διαθέσιμος."
     reader_url = READER_PREFIX + url
-    for attempt in range(3):
+    headers = {"Accept": "text/plain", "User-Agent": BROWSER_HEADERS["User-Agent"]}
+    if JINA_API_KEY:
+        headers["Authorization"] = f"Bearer {JINA_API_KEY}"
+    for attempt in range(4):
+        _pace("jina", JINA_MIN_INTERVAL)
         try:
-            response = _session.get(
-                reader_url,
-                headers={"Accept": "text/plain", "User-Agent": BROWSER_HEADERS["User-Agent"]},
-                timeout=75,
-            )
+            response = _session.get(reader_url, headers=headers, timeout=90)
             response.raise_for_status()
         except requests.RequestException as exc:
             last_error = str(exc)
-            status = getattr(getattr(exc, "response", None), "status_code", None)
+            reply = getattr(exc, "response", None)
+            status = getattr(reply, "status_code", None)
             if status == 403:
                 break
-            time.sleep(1.2 * (attempt + 1))
+            if status == 429:
+                pause = _retry_after(reply, 20.0 * (attempt + 1))
+                logger.info("Reader rate limit for %s, waiting %.0fs", url, pause)
+                time.sleep(pause)
+            else:
+                time.sleep(2.0 * (attempt + 1))
             continue
         if season_unavailable(response.text):
             return response.text
         if _is_challenge(response.text) or parse_stats_document(response.text).empty:
             last_error = "Η σελίδα απάντησε χωρίς πίνακα στατιστικών."
-            time.sleep(1.2 * (attempt + 1))
+            time.sleep(2.0 * (attempt + 1))
             continue
         return response.text
     raise RuntimeError(last_error)
 
 
+class _Browser:
+    """One shared Chrome window, so the Cloudflare check is passed once per refresh."""
+
+    def __init__(self) -> None:
+        self._playwright = None
+        self._context = None
+
+    def page_html(self, url: str) -> str:
+        if self._context is None:
+            from playwright.sync_api import sync_playwright  # optional dependency
+
+            self._playwright = sync_playwright().start()
+            try:
+                self._context = self._playwright.chromium.launch_persistent_context(
+                    str(Path(__file__).resolve().parent / ".browser-profile"),
+                    channel="chrome",
+                    headless=False,
+                    args=["--window-position=-2000,0"],
+                )
+            except Exception:  # noqa: BLE001 - Chrome missing, use bundled Chromium
+                self._context = self._playwright.chromium.launch_persistent_context(
+                    str(Path(__file__).resolve().parent / ".browser-profile"), headless=False
+                )
+        page = self._context.new_page()
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            page.wait_for_selector("table", timeout=60000)
+            return page.content()
+        finally:
+            page.close()
+
+    def close(self) -> None:
+        if self._context is not None:
+            self._context.close()
+        if self._playwright is not None:
+            self._playwright.stop()
+        self._context = self._playwright = None
+
+
+_browser = _Browser()
+
+
+def _fetch_browser(url: str) -> str | None:
+    if not USE_BROWSER:
+        return None
+    try:
+        html = _browser.page_html(url)
+    except Exception as exc:  # noqa: BLE001 - fall back to the reader
+        logger.info("Browser read failed for %s: %s", url, exc)
+        return None
+    if season_unavailable(html) or not parse_stats_document(html).empty:
+        return html
+    return None
+
+
 def fetch_page(url: str) -> str:
-    """Download a stats page with requests, rendering it if the table is missing."""
+    """Download a stats page: plain request, then Chrome if enabled, then the text reader."""
     direct = _fetch_direct(url)
     if direct is not None and (
         season_unavailable(direct) or not parse_stats_document(direct).empty
     ):
         return direct
+    browsed = _fetch_browser(url)
+    if browsed is not None:
+        return browsed
     return _fetch_rendered(url)
 
 
@@ -873,6 +966,28 @@ def refresh_played_opponents(season: str = CURRENT_SEASON, db_path: Path | str |
     return replace_played_opponents(rows, season, db_path)
 
 
+def refresh_euro_game_logs(
+    season: str = CURRENT_SEASON,
+    db_path: Path | str | None = None,
+) -> dict[str, int]:
+    """Store every finished Euroleague and Eurocup game line, fetching only the new games."""
+    from database import merge_game_logs, stored_game_codes
+
+    report: dict[str, int] = {}
+    for league_code in ("euroleague", "eurocup"):
+        codes = euroleague_api_codes(league_code, season)
+        if codes is None:
+            continue
+        competition, season_code = codes
+        known = stored_game_codes(league_code, season, db_path)
+        fresh = collect_euro_game_logs(competition, season_code, league_code, season, skip_codes=known)
+        added = int(len(fresh)) // 2 if not fresh.empty else 0
+        if not fresh.empty:
+            merge_game_logs(fresh, league_code, season, db_path)
+        report[league_code] = added
+    return report
+
+
 def played_euro_games(league_code: str, season: str) -> int | None:
     """How many Euroleague or Eurocup games have a final score, if the feed answers."""
     codes = euroleague_api_codes(league_code, season)
@@ -933,101 +1048,93 @@ def _season_not_started(league: dict[str, str]) -> bool:
     return played == 0
 
 
-def scrape_all(progress: ProgressCallback | None = None) -> tuple[pd.DataFrame, list[dict[str, object]]]:
+def _report(league: dict[str, str], **fields: object) -> dict[str, object]:
+    return {
+        "league": league["league_name"],
+        "league_code": league["league_code"],
+        "season": league["season"],
+        "url": league["url"],
+        **fields,
+    }
+
+
+def _scrape_one(league: dict[str, str]) -> tuple[pd.DataFrame | None, dict[str, object]]:
+    """Scrape one competition. Never raises: the report says what happened."""
+    try:
+        frame = scrape_league(league)
+    except Exception as exc:  # noqa: BLE001 - one league should not abort the rest
+        logger.warning("Failed to scrape %s: %s", league["league_name"], exc)
+        fallback = pd.DataFrame(columns=OUTPUT_COLUMNS)
+        try:
+            fallback = euroleague_fallback(league)
+        except Exception as fallback_exc:  # noqa: BLE001
+            logger.warning("Euroleague API fallback failed for %s: %s", league["league_name"], fallback_exc)
+        if not fallback.empty:
+            return fallback, _report(
+                league,
+                ok=True,
+                rows=int(len(fallback)),
+                note="Εναλλακτική πηγή επειδή ο πίνακας της RealGM δεν διαβάστηκε.",
+            )
+        if _season_not_started(league):
+            return None, _report(league, ok=True, rows=0, empty=True, note="Δεν έχουν παιχτεί αγώνες.")
+        return None, _report(league, ok=False, rows=0, error=str(exc))
+    if frame.empty:
+        return None, _report(league, ok=True, rows=0, empty=True, note="Δεν έχουν παιχτεί αγώνες.")
+    return frame, _report(league, ok=True, rows=int(len(frame)))
+
+
+def scrape_all(
+    progress: ProgressCallback | None = None,
+    leagues: list[dict[str, str]] | None = None,
+    retry_rounds: int = 2,
+    retry_wait: float = 45.0,
+) -> tuple[pd.DataFrame, list[dict[str, object]]]:
     """Scrape the current season and return one combined DataFrame.
 
-    Leagues with no games yet are reported as empty. They are not filled
-    with the previous season.
+    Leagues with no games yet are reported as empty. They are not filled with
+    the previous season. Leagues that fail (rate limit, Cloudflare) are tried
+    again after a pause, because a limit that blocks a burst of requests has
+    usually lifted a minute later.
     """
-    frames: list[pd.DataFrame] = []
-    reports: list[dict[str, object]] = []
-    total = len(LEAGUES)
+    todo = list(leagues if leagues is not None else LEAGUES)
+    total = len(todo)
+    frames: dict[str, pd.DataFrame] = {}
+    reports: dict[str, dict[str, object]] = {}
 
-    for index, league in enumerate(LEAGUES):
-        if progress:
-            progress(index, total, f"Ανάγνωση {league['league_name']} ({CURRENT_SEASON})...")
-        try:
-            frame = scrape_league(league)
-        except Exception as exc:  # noqa: BLE001 - one league should not abort the rest
-            logger.warning("Failed to scrape %s: %s", league["league_name"], exc)
-            fallback = pd.DataFrame(columns=OUTPUT_COLUMNS)
-            try:
-                fallback = euroleague_fallback(league)
-            except Exception as fallback_exc:  # noqa: BLE001
-                logger.warning("Euroleague API fallback failed for %s: %s", league["league_name"], fallback_exc)
-            if not fallback.empty:
-                frames.append(fallback)
-                reports.append(
-                    {
-                        "league": league["league_name"],
-                        "league_code": league["league_code"],
-                        "season": league["season"],
-                        "ok": True,
-                        "rows": int(len(fallback)),
-                        "url": league["url"],
-                        "note": "Εναλλακτική πηγή επειδή ο πίνακας της RealGM δεν διαβάστηκε.",
-                    }
-                )
-            elif _season_not_started(league):
-                reports.append(
-                    {
-                        "league": league["league_name"],
-                        "league_code": league["league_code"],
-                        "season": league["season"],
-                        "ok": True,
-                        "rows": 0,
-                        "empty": True,
-                        "url": league["url"],
-                        "note": "Δεν έχουν παιχτεί αγώνες.",
-                    }
-                )
+    def run(batch: list[dict[str, str]], label: str, offset: int = 0) -> None:
+        for index, league in enumerate(batch):
+            if progress:
+                progress(offset + index, total, f"{label} {league['league_name']} ({CURRENT_SEASON})...")
+            frame, report = _scrape_one(league)
+            reports[league["league_code"]] = report
+            if frame is not None:
+                frames[league["league_code"]] = frame
             else:
-                reports.append(
-                    {
-                        "league": league["league_name"],
-                        "league_code": league["league_code"],
-                        "season": league["season"],
-                        "ok": False,
-                        "rows": 0,
-                        "error": str(exc),
-                        "url": league["url"],
-                    }
-                )
-            continue
-        if frame.empty:
-            reports.append(
-                {
-                    "league": league["league_name"],
-                    "league_code": league["league_code"],
-                    "season": league["season"],
-                    "ok": True,
-                    "rows": 0,
-                    "empty": True,
-                    "url": league["url"],
-                    "note": "Δεν έχουν παιχτεί αγώνες.",
-                }
-            )
-            continue
-        frames.append(frame)
-        reports.append(
-            {
-                "league": league["league_name"],
-                "league_code": league["league_code"],
-                "season": league["season"],
-                "ok": True,
-                "rows": int(len(frame)),
-                "url": league["url"],
-            }
-        )
-        time.sleep(0.25)
+                frames.pop(league["league_code"], None)
+            time.sleep(0.25)
 
+    run(todo, "Ανάγνωση")
+    for round_number in range(1, retry_rounds + 1):
+        failed = [league for league in todo if not reports[league["league_code"]].get("ok")]
+        if not failed:
+            break
+        names = ", ".join(league["league_name"] for league in failed)
+        logger.info("Retry %s for %s after %.0fs", round_number, names, retry_wait)
+        if progress:
+            progress(total - len(failed), total, f"Αναμονή πριν την επανάληψη ({len(failed)} πρωταθλήματα)...")
+        time.sleep(retry_wait)
+        run(failed, "Επανάληψη", total - len(failed))
+
+    _browser.close()
     if progress:
         progress(total, total, "Ολοκληρώθηκε η άντληση")
 
-    if not frames:
-        return pd.DataFrame(columns=OUTPUT_COLUMNS), reports
-    combined = pd.concat(frames, ignore_index=True)
-    return combined, reports
+    ordered_reports = [reports[league["league_code"]] for league in todo]
+    ordered_frames = [frames[league["league_code"]] for league in todo if league["league_code"] in frames]
+    if not ordered_frames:
+        return pd.DataFrame(columns=OUTPUT_COLUMNS), ordered_reports
+    return pd.concat(ordered_frames, ignore_index=True), ordered_reports
 
 
 def _fetch_json(url: str) -> dict:
@@ -1046,6 +1153,7 @@ def _game_row(
     season: str,
     round_number: int,
     points_allowed: float | None = None,
+    game_code: int | None = None,
 ) -> dict:
     made = float(total.get("fieldGoalsMadeTotal") or 0)
     attempted = float(total.get("fieldGoalsAttemptedTotal") or 0)
@@ -1054,6 +1162,7 @@ def _game_row(
         "league_code": league_code,
         "season": season,
         "round_number": round_number,
+        "game_code": game_code,
         "points": float(total.get("points") or 0),
         "fgm": made,
         "fga": attempted,
@@ -1080,12 +1189,18 @@ def collect_euro_game_logs(
     league_code: str,
     season: str,
     workers: int = 4,
+    skip_codes: set[int] | None = None,
 ) -> pd.DataFrame:
-    """Per-game team lines for one Euroleague or Eurocup season, in round order."""
+    """Per-game team lines for one Euroleague or Eurocup season, in round order.
+
+    Games whose code is in ``skip_codes`` are already stored and are not requested.
+    """
     games_payload = _fetch_json(
         EUROLEAGUE_GAMES_URL.format(competition=competition, season_code=season_code) + "?limit=600"
     )
     games = [game for game in games_payload.get("data", []) if game.get("played")]
+    if skip_codes:
+        games = [game for game in games if game.get("gameCode") not in skip_codes]
     games.sort(key=lambda game: (game.get("round") or 0, game.get("utcDate") or "", game.get("gameCode") or 0))
 
     def one_game(game: dict) -> list[dict]:
@@ -1127,6 +1242,7 @@ def collect_euro_game_logs(
                     season,
                     int(game.get("round") or 0),
                     points_allowed=allowed,
+                    game_code=game.get("gameCode"),
                 )
             )
         return rows
@@ -1147,21 +1263,6 @@ def collect_euro_game_logs(
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    from database import init_db, upsert_team_stats
-    from export_web import write_payload
+    from refresh import main
 
-    def _print_progress(done: int, total: int, label: str) -> None:
-        print(f"[{done}/{total}] {label}")
-
-    init_db()
-    scraped, scrape_reports = scrape_all(_print_progress)
-    saved = upsert_team_stats(scraped)
-    opponents_saved = refresh_played_opponents()
-    published = write_payload()
-    print(f"Saved {opponents_saved} played-opponent rows.")
-    print(f"Saved {saved} team-competition rows.")
-    print(f"Updated {published.name} for the site.")
-    for report in scrape_reports:
-        state = "OK" if report.get("ok") else "FAIL"
-        print(f"{state:4} {report.get('league')}: {report.get('rows', 0)} {report.get('error') or report.get('note') or ''}")
+    raise SystemExit(main())

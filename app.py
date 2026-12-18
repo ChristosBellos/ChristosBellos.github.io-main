@@ -19,6 +19,7 @@ from database import (
 )
 from export_web import write_payload
 from names import option_label
+from refresh import run_refresh
 from scraper import CURRENT_SEASON, LEAGUE_META, PREVIOUS_SEASON, refresh_played_opponents, scrape_all
 
 UNAVAILABLE = "Μη διαθέσιμων στατιστικών"
@@ -372,20 +373,17 @@ def render_refresh() -> None:
             progress.progress(min(done / total, 1) if total else 1, text=label)
 
         try:
-            frame, reports = scrape_all(on_progress)
-            saved = upsert_team_stats(frame) if not frame.empty else 0
-            refresh_played_opponents()
+            result = run_refresh(on_progress)
         except Exception as exc:  # noqa: BLE001 - show the failure in the page
             st.error(f"Η ανανέωση δεν ολοκληρώθηκε: {exc}")
             return
-        try:
-            write_payload()
-        except Exception as exc:  # noqa: BLE001 - the database is already saved
-            st.session_state["last_publish_error"] = str(exc)
-            published = False
-        else:
-            st.session_state["last_publish_error"] = None
-            published = True
+        reports = result["reports"]
+        saved = result["saved"]
+        published = result["published"] is not None
+        st.session_state["last_publish_error"] = result["publish_error"]
+        st.session_state["last_step_errors"] = {
+            name: message for name, message in result["errors"].items() if name != "publish"
+        }
         st.session_state["last_report"] = reports
         st.session_state["last_saved"] = saved
         st.session_state["last_published"] = published
@@ -410,8 +408,10 @@ def render_refresh() -> None:
             st.caption("Το site έμεινε ίδιο με τη βάση, χωρίς νέες γραμμές.")
     if st.session_state.get("last_publish_error"):
         st.error("Η βάση ενημερώθηκε, αλλά το site δεν γράφτηκε: " + st.session_state["last_publish_error"])
+    for name, message in (st.session_state.get("last_step_errors") or {}).items():
+        st.warning(f"Το βήμα «{name}» απέτυχε: {message}")
     if failed:
-        st.warning("Δεν διαβάστηκαν: " + ", ".join(failed))
+        st.warning("Δεν διαβάστηκαν (κρατήθηκαν τα παλιά νούμερα): " + ", ".join(failed))
     with st.expander("Λεπτομέρειες άντλησης"):
         for item in reports:
             if item.get("ok"):
@@ -494,10 +494,10 @@ def render_team(profile: dict, *, show_title: bool = True) -> None:
             width="stretch",
         )
     with right:
-    st.plotly_chart(
-        grouped_bars(scopes, ["efg_pct", "ts_pct"], "eFG% και TS%", as_percent=True),
-        width="stretch",
-    )
+        st.plotly_chart(
+            grouped_bars(scopes, ["efg_pct", "ts_pct"], "eFG% και TS%", as_percent=True),
+            width="stretch",
+        )
 
     st.subheader("Ανα διοργάνωση")
     st.dataframe(competition_table(competitions), width="stretch", hide_index=True)

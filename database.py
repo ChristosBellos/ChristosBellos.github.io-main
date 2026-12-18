@@ -138,6 +138,17 @@ def init_db(db_path: Path | str | None = None) -> None:
                 game_order INTEGER NOT NULL,
                 PRIMARY KEY (team_id, season, scope, game_order)
             );
+
+            CREATE TABLE IF NOT EXISTS league_status (
+                league_code TEXT NOT NULL,
+                season TEXT NOT NULL,
+                last_attempt_at TEXT NOT NULL,
+                last_ok_at TEXT,
+                ok INTEGER NOT NULL,
+                rows INTEGER NOT NULL DEFAULT 0,
+                note TEXT,
+                PRIMARY KEY (league_code, season)
+            );
             """
         )
         _ensure_column(connection, "competition_stats", "opp_ppg", "REAL")
@@ -146,6 +157,7 @@ def init_db(db_path: Path | str | None = None) -> None:
                 continue
             _ensure_column(connection, "competition_stats", field, "REAL")
         _ensure_column(connection, "game_logs", "points_allowed", "REAL")
+        _ensure_column(connection, "game_logs", "game_code", "INTEGER")
         _canonicalize_stored_names(connection)
 
 
@@ -257,7 +269,11 @@ def _number(value: object) -> float | None:
         return None
 
 
-def upsert_team_stats(frame: pd.DataFrame, db_path: Path | str | None = None) -> int:
+def upsert_team_stats(
+    frame: pd.DataFrame,
+    db_path: Path | str | None = None,
+    leagues_failed: int = 0,
+) -> int:
     """Insert or replace competition averages for the leagues present in ``frame``.
 
     Only the season carried on each row is replaced. A refresh of 2026-27
@@ -332,7 +348,7 @@ def upsert_team_stats(frame: pd.DataFrame, db_path: Path | str | None = None) ->
             INSERT INTO refresh_log (refreshed_at, rows_saved, leagues_ok, leagues_failed)
             VALUES (?, ?, ?, ?)
             """,
-            (now, saved, len(pairs), 0),
+            (now, saved, len(pairs), int(leagues_failed)),
         )
         connection.commit()
     return saved
@@ -568,9 +584,9 @@ def replace_game_logs(frame: pd.DataFrame, league_code: str, season: str, db_pat
             connection.execute(
                 f"""
                 INSERT INTO game_logs (
-                    team_id, league_code, season, game_index, round_number,
+                    team_id, league_code, season, game_index, round_number, game_code,
                     {", ".join(LOG_INSERT_FIELDS)}
-                ) VALUES ({", ".join("?" for _ in range(5 + len(LOG_INSERT_FIELDS)))})
+                ) VALUES ({", ".join("?" for _ in range(6 + len(LOG_INSERT_FIELDS)))})
                 """,
                 [
                     team_id,
@@ -578,12 +594,149 @@ def replace_game_logs(frame: pd.DataFrame, league_code: str, season: str, db_pat
                     season,
                     int(record["game_index"]),
                     int(record.get("round_number") or 0),
+                    _game_code(record.get("game_code")),
                     *[_number(record.get(field)) for field in LOG_INSERT_FIELDS],
                 ],
             )
             saved += 1
         connection.commit()
     return saved
+
+
+def _game_code(value: object) -> int | None:
+    number = _number(value)
+    return int(number) if number is not None else None
+
+
+def stored_game_codes(
+    league_code: str,
+    season: str,
+    db_path: Path | str | None = None,
+) -> set[int]:
+    """Official game codes that already have a stored line, so they are not downloaded again."""
+    init_db(db_path)
+    with connect(db_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT DISTINCT game_code FROM game_logs
+            WHERE league_code = ? AND season = ? AND game_code IS NOT NULL
+            """,
+            (league_code, season),
+        ).fetchall()
+    return {int(row["game_code"]) for row in rows}
+
+
+def merge_game_logs(
+    new_games: pd.DataFrame,
+    league_code: str,
+    season: str,
+    db_path: Path | str | None = None,
+) -> int:
+    """Add newly played games to the stored log and renumber each team's games in order.
+
+    Existing lines are kept. A game that is delivered again replaces the stored
+    line. Returns the number of lines now stored for the competition.
+    """
+    init_db(db_path)
+    if new_games is None or new_games.empty:
+        return 0
+    with connect(db_path) as connection:
+        stored = pd.DataFrame(
+            [
+                dict(row)
+                for row in connection.execute(
+                    """
+                    SELECT t.name AS team_name, g.round_number, g.game_code,
+                           """
+                    + ", ".join(f"g.{field}" for field in LOG_INSERT_FIELDS)
+                    + """
+                    FROM game_logs g JOIN teams t ON t.id = g.team_id
+                    WHERE g.league_code = ? AND g.season = ?
+                    """,
+                    (league_code, season),
+                )
+            ]
+        )
+    combined = pd.concat([stored, new_games], ignore_index=True) if not stored.empty else new_games.copy()
+    has_code = combined["game_code"].notna()
+    duplicate = combined.duplicated(["team_name", "game_code"], keep="last") & has_code
+    combined = combined[~duplicate].copy()
+    combined["round_number"] = combined["round_number"].fillna(0)
+    combined["game_code"] = combined["game_code"].fillna(0)
+    combined = combined.sort_values(["team_name", "round_number", "game_code"], kind="stable")
+    combined["game_index"] = combined.groupby("team_name").cumcount() + 1
+    combined["game_code"] = combined["game_code"].where(combined["game_code"] > 0, None)
+    return replace_game_logs(combined, league_code, season, db_path)
+
+
+def record_league_status(
+    reports: list[dict[str, object]],
+    db_path: Path | str | None = None,
+) -> None:
+    """Remember, per competition, when it last refreshed and why it failed if it did."""
+    init_db(db_path)
+    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    with connect(db_path) as connection:
+        for report in reports:
+            code, season = report.get("league_code"), report.get("season")
+            if not code or not season:
+                continue
+            ok = bool(report.get("ok"))
+            note = str(report.get("error") or report.get("note") or "")
+            connection.execute(
+                """
+                INSERT INTO league_status (league_code, season, last_attempt_at, last_ok_at, ok, rows, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (league_code, season) DO UPDATE SET
+                    last_attempt_at = excluded.last_attempt_at,
+                    last_ok_at = CASE WHEN excluded.ok = 1 THEN excluded.last_attempt_at
+                                      ELSE league_status.last_ok_at END,
+                    ok = excluded.ok,
+                    rows = excluded.rows,
+                    note = excluded.note
+                """,
+                (code, season, now, now if ok else None, int(ok), int(report.get("rows") or 0), note),
+            )
+        connection.commit()
+
+
+def list_league_status(
+    season: str = CURRENT_SEASON,
+    db_path: Path | str | None = None,
+) -> dict[str, dict[str, object]]:
+    """Per competition: when it last updated, whether the latest attempt worked, and the stored game count."""
+    init_db(db_path)
+    status: dict[str, dict[str, object]] = {}
+    with connect(db_path) as connection:
+        for row in connection.execute(
+            """
+            SELECT league_code, MAX(updated_at) AS stored_at, MAX(gp) AS max_gp, COUNT(*) AS teams
+            FROM competition_stats WHERE season = ? GROUP BY league_code
+            """,
+            (season,),
+        ):
+            status[row["league_code"]] = {
+                "last_ok_at": row["stored_at"],
+                "last_attempt_at": None,
+                "ok": True,
+                "teams": row["teams"],
+                "max_gp": row["max_gp"],
+                "note": "",
+            }
+        for row in connection.execute(
+            "SELECT * FROM league_status WHERE season = ?",
+            (season,),
+        ):
+            item = status.setdefault(
+                row["league_code"],
+                {"last_ok_at": None, "teams": 0, "max_gp": None},
+            )
+            item["last_attempt_at"] = row["last_attempt_at"]
+            item["ok"] = bool(row["ok"])
+            item["note"] = row["note"] or ""
+            if row["last_ok_at"] and (not item.get("last_ok_at") or row["last_ok_at"] > item["last_ok_at"]):
+                item["last_ok_at"] = row["last_ok_at"]
+    return status
 
 
 def _average_game_rows(games: list[sqlite3.Row], league_code: str, season: str) -> dict[str, object]:
