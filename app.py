@@ -4,26 +4,27 @@ from __future__ import annotations
 
 from datetime import datetime
 
-import pandas as pd
-import plotly.graph_objects as go
-import streamlit as st
+import pandas as pd                 # pandas is for table creation and manipulation
+import plotly.graph_objects as go   # plotly is for charts
+import streamlit as st              # streamlit is for the interactive web app
 
 from database import (
-    comparison_profile,
-    dataset_summary,
-    get_team_stats,
-    init_db,
-    list_cross_competition_teams,
-    list_team_names,
-    upsert_team_stats,
+    comparison_profile,             # averages of the first N games of the previous season
+    dataset_summary,                # amount of rows and last refresh time
+    get_team_stats,                 # stats for a team in a season
+    init_db,                        # initialize data tables if missing
+    list_cross_competition_teams,   # list teams with european and domestic games in the same season
+    list_team_names,                # list all team names
+    upsert_team_stats,              # insert or update stats for a team in a season 
 )
-from export_web import write_payload
-from names import option_label
-from refresh import run_refresh
-from scraper import CURRENT_SEASON, LEAGUE_META, PREVIOUS_SEASON, refresh_played_opponents, scrape_all
+from export_web import write_payload            # write the data to the stats-data.json file for the website
+from names import option_label                  # format a team name for display in the selectbox
+from refresh import run_refresh                 # refresh process
+from scraper import CURRENT_SEASON, LEAGUE_META, PREVIOUS_SEASON, refresh_played_opponents, scrape_all  # from scraper
 
-UNAVAILABLE = "Μη διαθέσιμων στατιστικών"
+UNAVAILABLE = "Μη διαθέσιμων στατιστικών"       # message when no data are available
 
+# Streamlit page configuration
 st.set_page_config(
     page_title="Στατιστικά ομάδων",
     page_icon="🏀",
@@ -31,8 +32,9 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
+# Constants for labels and colors used in the website
 SCOPE_LABELS = {
-    "combined": "Ενιαίος μέσος",
+    "combined": "Συνολικός Μέσος Όρος",
     "europe": "Ευρώπη",
     "domestic": "Πρωτάθλημα",
     "regional": "Liga ABA",
@@ -64,6 +66,8 @@ STAT_LABELS = {
     "efg_pct": "eFG%",
     "ts_pct": "TS%",
 }
+
+# Radar scales for each statistic. Normalize the values to a 0-100 scale
 RADAR_SCALES = {
     "ppg": (70, 102),
     "rpg": (28, 42),
@@ -76,6 +80,7 @@ RADAR_SCALES = {
 }
 
 
+# Inject custom CSS styles into Streamlit app
 def inject_css() -> None:
     st.markdown(
         """
@@ -127,7 +132,7 @@ def inject_css() -> None:
         unsafe_allow_html=True,
     )
 
-
+# Format date and time for display
 def format_when(value: str | None) -> str:
     if not value:
         return "ακόμη"
@@ -137,7 +142,7 @@ def format_when(value: str | None) -> str:
         return value
     return parsed.strftime("%d/%m/%Y %H:%M UTC")
 
-
+# Format statistic values. Show percentages in the right format, along with integers and floats.
 def fmt_stat(key: str, value: object) -> str:
     if value is None:
         return "—"
@@ -148,7 +153,8 @@ def fmt_stat(key: str, value: object) -> str:
         return f"{number:.0f}"
     return f"{number:.1f}"
 
-
+# Have a common appearance in every bar chart.
+# Title, background, letter font etc. Later the chart figure (fig) is returned.
 def chart_layout(fig: go.Figure, title: str) -> go.Figure:
     fig.update_layout(
         title=dict(text=title, x=0, xanchor="left", font=dict(size=16)),
@@ -167,15 +173,21 @@ def chart_layout(fig: go.Figure, title: str) -> go.Figure:
     return fig
 
 
+# Return scopes in the order that is written in the function.
+# It is used to ensure that empty scopes are not shown in the charts.
 def available_scopes(scopes: dict) -> list[tuple[str, dict]]:
     """Combined, Europe, domestic, and Liga ABA, in that order, when present."""
     order = [key for key in ("combined", "europe", "domestic", "regional") if scopes.get(key)]
     return [(key, scopes[key]) for key in order]
 
 
+# Constant for leagues that do not have available data yet.
 DOMESTIC_PENDING = "Τα στατιστικά της εγχώριας λίγκας δεν είναι ακόμη διαθέσιμα."
 
 
+# It is used to create a table with one row per scope (statistic).
+# If one scope is missing (domestic, or european or combined), it is shown in the table
+# that it is unavailable, with every statistic as a dash at the bottom lines.
 def scope_overview(scopes: dict, *, domestic_pending: bool = False) -> pd.DataFrame:
     """One row per view. A missing domestic league stays an explicit empty row."""
     keys = ["combined", "europe", "domestic"]
@@ -217,6 +229,8 @@ def scope_overview(scopes: dict, *, domestic_pending: bool = False) -> pd.DataFr
     return pd.DataFrame(records)
 
 
+# Given the scopes (domestic, european, combined) and the statistics (keys),
+# create a grouped bar chart with one bar per scope, for each statistic.
 def grouped_bars(
     scopes: dict,
     keys: list[str],
@@ -250,13 +264,14 @@ def grouped_bars(
     return fig
 
 
+# Convert a statisic value into the 0-100 scale.
 def scale_value(stat: str, value: float) -> float:
     low, high = RADAR_SCALES[stat]
     if high == low:
         return 0
     return max(0, min(100, (value - low) / (high - low) * 100))
 
-
+# Radar chart creation. Create one polygon per scope.
 def radar_chart(scopes: dict) -> go.Figure:
     stats = ["ppg", "rpg", "apg", "spg", "bpg", "fg_pct", "tp_pct", "ft_pct"]
     labels = [STAT_LABELS[stat] for stat in stats]
@@ -302,6 +317,7 @@ def radar_chart(scopes: dict) -> go.Figure:
     return fig
 
 
+# Creation of the table "Aνα διοργάνωση" that displays one row per competition.
 def competition_table(competitions: list[dict]) -> pd.DataFrame:
     scope_names = {"europe": "Ευρώπη", "domestic": "Πρωτάθλημα", "regional": "Liga ABA"}
     records = []
@@ -333,6 +349,8 @@ def competition_table(competitions: list[dict]) -> pd.DataFrame:
     return pd.DataFrame(records)
 
 
+# Comparison between European and domestic scoring.
+# The yellow field at the top of the team card.
 def scoring_insight(scopes: dict) -> str | None:
     europe = scopes.get("europe")
     domestic = scopes.get("domestic")
@@ -352,6 +370,8 @@ def scoring_insight(scopes: dict) -> str | None:
     )
 
 
+# It creates the caption below the insight, that showcases how many games
+# were used to calculate the weighted average.
 def weight_sentence(scopes: dict) -> str:
     parts = [f"{float(scopes['combined']['gp']):.0f} αγώνες συνολικά"]
     for key, label in (
@@ -364,7 +384,8 @@ def weight_sentence(scopes: dict) -> str:
             parts.append(f"{float(block['gp']):.0f} {label}")
     return "Ο ενιαίος μέσος σταθμίζεται με τους αγώνες: " + ", ".join(parts) + "."
 
-
+##----------------------------------------------------------------------------
+# Questionable if it is shown in the site.
 def render_refresh() -> None:
     if st.button("Ανανέωση Στατιστικών", type="primary", width="content"):
         progress = st.progress(0, text="Ξεκινά η άντληση πινάκων...")
@@ -421,8 +442,9 @@ def render_refresh() -> None:
                 st.write(f"✕ {item['league']}: {item.get('error')}")
             elif item.get("note"):
                 st.write(f"• {item['league']}: {item['note']}")
+##---------------------------------------------------------------------------------
 
-
+# For each team that is selected, it creates the whole team card with the averages, the graphs and the tables.
 def render_team(profile: dict, *, show_title: bool = True) -> None:
     competitions = profile["competitions"]
     scopes = profile["scopes"]
@@ -515,7 +537,7 @@ def main() -> None:
 
     title_col, action_col = st.columns([4, 1.3])
     with title_col:
-        st.markdown("<div class='hero-kicker'>EuroLeague · EuroCup · εγχώρια</div>", unsafe_allow_html=True)
+        st.markdown("<div class='hero-kicker'>Ευρωπαικά & Εγχώρια Πρωταθλήματα</div>", unsafe_allow_html=True)
         st.title("Στατιστικά ομάδων")
         st.markdown(
             "<div class='subtle'>Η ανανέωση διαβάζει τη σεζόν 2026-27. "
@@ -529,8 +551,8 @@ def main() -> None:
 
     st.caption(
         f"Σεζόν {CURRENT_SEASON}: {summary['current_rows']} γραμμές · "
-        f"αποθηκευμένη σεζόν {PREVIOUS_SEASON}: {summary['previous_rows']} γραμμές · "
-        f"τελευταία αποθήκευση {format_when(summary['refreshed_at'])}"
+        f"Αποθηκευμένη σεζόν {PREVIOUS_SEASON}: {summary['previous_rows']} γραμμές · "
+        f"Τελευταία αποθήκευση {format_when(summary['refreshed_at'])}"
     )
 
     if summary["teams"] == 0:
