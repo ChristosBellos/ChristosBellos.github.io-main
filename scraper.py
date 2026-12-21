@@ -598,32 +598,57 @@ def _fetch_rendered(url: str) -> str:
 
 
 class _Browser:
-    """One shared Chrome window, so the Cloudflare check is passed once per refresh."""
+    """One shared Chrome window, so the Cloudflare check is passed once per refresh.
+
+    The window is visible, so a "are you human" check can be clicked through; the
+    answer is kept in the .browser-profile folder for the next runs. Set
+    REALGM_BROWSER_HIDDEN=1 to push the window off screen once that works.
+    """
 
     def __init__(self) -> None:
         self._playwright = None
         self._context = None
+
+    def _debug_dump(self, page) -> None:  # noqa: ANN001
+        """Keep what the browser saw, to find out why no stats table appeared."""
+        try:
+            folder = Path(__file__).resolve().parent / "debug"
+            folder.mkdir(exist_ok=True)
+            (folder / "realgm-last.html").write_text(page.content(), encoding="utf-8")
+            page.screenshot(path=str(folder / "realgm-last.png"), full_page=True)
+            logger.info("Saved what the browser saw to %s", folder)
+        except Exception as exc:  # noqa: BLE001
+            logger.info("Could not save the debug page: %s", exc)
 
     def page_html(self, url: str) -> str:
         if self._context is None:
             from playwright.sync_api import sync_playwright  # optional dependency
 
             self._playwright = sync_playwright().start()
+            profile = str(Path(__file__).resolve().parent / ".browser-profile")
+            args = []
+            if os.environ.get("REALGM_BROWSER_HIDDEN", "").strip().lower() in {"1", "true", "yes"}:
+                args.append("--window-position=-2000,0")
             try:
                 self._context = self._playwright.chromium.launch_persistent_context(
-                    str(Path(__file__).resolve().parent / ".browser-profile"),
-                    channel="chrome",
-                    headless=False,
-                    args=["--window-position=-2000,0"],
+                    profile, channel="chrome", headless=False, args=args
                 )
             except Exception:  # noqa: BLE001 - Chrome missing, use bundled Chromium
                 self._context = self._playwright.chromium.launch_persistent_context(
-                    str(Path(__file__).resolve().parent / ".browser-profile"), headless=False
+                    profile, headless=False, args=args
                 )
         page = self._context.new_page()
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=60000)
-            page.wait_for_selector("table", timeout=60000)
+            try:
+                # The page has empty layout tables; wait for one that holds real rows.
+                page.wait_for_function(
+                    "() => document.querySelectorAll('table tbody tr, table tr').length >= 6",
+                    timeout=90000,
+                )
+            except Exception:
+                self._debug_dump(page)
+                raise
             return page.content()
         finally:
             page.close()

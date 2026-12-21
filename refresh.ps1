@@ -64,7 +64,7 @@ $code = $LASTEXITCODE
 
 if ($code -ne 0 -and $code -ne 10) {
     Write-Host ""
-    Write-Host "The refresh failed (exit code $code). Nothing was published. See the lines above or refresh.log." -ForegroundColor Red
+    Write-Host "The refresh failed (exit code $code). Nothing was pushed to GitHub. See the lines above or refresh.log." -ForegroundColor Red
     exit 2
 }
 if ($code -eq 10) {

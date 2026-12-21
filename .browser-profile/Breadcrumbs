@@ -1,0 +1,33 @@
+0:02:19 Tab20 FinishNav610
+0:02:19 Tab20 PageLoad
+0:02:19 Tab20 StartNav611 #typed
+0:02:20 Tab20 FinishNav611
+0:02:20 Tab20 StartNav612 #renderer-script #auto_subframe
+0:02:20 Tab20 FinishNav612
+0:02:20 Tab20 PageLoad
+0:02:20 Tab20 StartNav613 #renderer-script #auto_subframe
+0:02:20 Tab20 FinishNav613
+0:02:20 Tab20 PageLoad
+0:02:20 Tab20 StartNav614 #renderer-script #auto_subframe
+0:02:20 Tab20 FinishNav614
+0:02:20 Tab20 PageLoad
+0:02:20 Tab20 StartNav615 #renderer-script #auto_subframe
+0:02:20 Tab20 FinishNav615
+0:02:20 Tab20 PageLoad
+0:02:20 Tab20 StartNav616 #renderer-script #auto_subframe
+0:02:20 Tab20 FinishNav616
+0:02:20 Tab20 PageLoad
+0:02:20 Tab20 StartNav617 #renderer-script #auto_subframe
+0:02:20 Tab20 FinishNav617
+0:02:20 Tab20 PageLoad
+0:02:20 Tab20 StartNav618 #renderer-script #auto_subframe
+0:02:20 Tab20 FinishNav618
+0:02:20 Tab20 PageLoad
+0:02:20 Tab20 StartNav619 #renderer-script #auto_subframe
+0:02:20 Tab20 FinishNav619
+0:02:20 Tab20 PageLoad
+0:02:20 Tab20 StartNav620 #renderer-user #auto_subframe
+0:02:20 Browser1 Close Tab20 at 2
+0:02:21 Tab1 RemoveInfobar43
+0:02:21 Tab1 RenderProcessGone
+0:02:21 Browser1 Closed 2 tabs
