@@ -95,7 +95,7 @@ class PipelineTests(unittest.TestCase):
                  mock.patch.object(refresh, "refresh_played_opponents", return_value=0), \
                  mock.patch.object(refresh, "refresh_euro_game_logs", return_value={"euroleague": 0}), \
                  mock.patch.object(refresh, "refresh_advanced_stats", return_value={"advanced_rows": 2}):
-                result = refresh.run_refresh(db_path=db, site_file=site)
+                result = refresh.run_refresh(db_path=db, site_file=site, schedule=False)
 
             self.assertEqual(refresh.exit_code(result), 10)
             self.assertEqual(result["saved"], 1)
@@ -121,10 +121,25 @@ class PipelineTests(unittest.TestCase):
                  mock.patch.object(refresh, "refresh_played_opponents", side_effect=OSError("feed down")), \
                  mock.patch.object(refresh, "refresh_euro_game_logs", return_value={}), \
                  mock.patch.object(refresh, "refresh_advanced_stats", return_value={}):
-                result = refresh.run_refresh(db_path=db, site_file=site)
+                result = refresh.run_refresh(db_path=db, site_file=site, schedule=False)
             self.assertIn("opponents", result["errors"])
             self.assertTrue(site.exists())
             self.assertEqual(refresh.exit_code(result), 10)
+
+    def test_a_failing_schedule_step_does_not_block_publishing(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "basketball.db"
+            site = Path(folder) / "stats-data.json"
+            fresh = annotate(pd.DataFrame([stat_row("Olympiacos", 81.0)]), LEAGUE_EL, "Euroleague API")
+            reports = [{"league": "Euroleague", "league_code": "euroleague", "season": "2026-27", "ok": True, "rows": 1}]
+            with mock.patch.object(refresh, "scrape_all", return_value=(fresh, reports)), \
+                 mock.patch.object(refresh, "refresh_schedule", side_effect=RuntimeError("blocked")), \
+                 mock.patch.object(refresh, "refresh_played_opponents", return_value=0), \
+                 mock.patch.object(refresh, "refresh_euro_game_logs", return_value={}), \
+                 mock.patch.object(refresh, "refresh_advanced_stats", return_value={}):
+                result = refresh.run_refresh(db_path=db, site_file=site)
+            self.assertIn("schedule", result["errors"])
+            self.assertTrue(site.exists())
 
     def test_total_failure_exits_with_error(self) -> None:
         reports = [{"ok": False, "error": "x"}]

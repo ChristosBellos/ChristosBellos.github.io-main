@@ -1,33 +1,82 @@
-0:02:19 Tab20 FinishNav610
-0:02:19 Tab20 PageLoad
-0:02:19 Tab20 StartNav611 #typed
-0:02:20 Tab20 FinishNav611
-0:02:20 Tab20 StartNav612 #renderer-script #auto_subframe
-0:02:20 Tab20 FinishNav612
-0:02:20 Tab20 PageLoad
-0:02:20 Tab20 StartNav613 #renderer-script #auto_subframe
-0:02:20 Tab20 FinishNav613
-0:02:20 Tab20 PageLoad
-0:02:20 Tab20 StartNav614 #renderer-script #auto_subframe
-0:02:20 Tab20 FinishNav614
-0:02:20 Tab20 PageLoad
-0:02:20 Tab20 StartNav615 #renderer-script #auto_subframe
-0:02:20 Tab20 FinishNav615
-0:02:20 Tab20 PageLoad
-0:02:20 Tab20 StartNav616 #renderer-script #auto_subframe
-0:02:20 Tab20 FinishNav616
-0:02:20 Tab20 PageLoad
-0:02:20 Tab20 StartNav617 #renderer-script #auto_subframe
-0:02:20 Tab20 FinishNav617
-0:02:20 Tab20 PageLoad
-0:02:20 Tab20 StartNav618 #renderer-script #auto_subframe
-0:02:20 Tab20 FinishNav618
-0:02:20 Tab20 PageLoad
-0:02:20 Tab20 StartNav619 #renderer-script #auto_subframe
-0:02:20 Tab20 FinishNav619
-0:02:20 Tab20 PageLoad
-0:02:20 Tab20 StartNav620 #renderer-user #auto_subframe
-0:02:20 Browser1 Close Tab20 at 2
-0:02:21 Tab1 RemoveInfobar43
-0:02:21 Tab1 RenderProcessGone
-0:02:21 Browser1 Closed 2 tabs
+0:00:17 Tab11 FinishNav97
+0:00:17 Tab11 PageLoad
+0:00:17 Tab11 StartNav98 #typed
+0:00:17 Tab11 FinishNav98
+0:00:17 Tab11 StartNav99 #renderer-script #auto_subframe
+0:00:17 Tab11 FinishNav99
+0:00:17 Tab11 PageLoad
+0:00:18 Tab11 StartNav100 #renderer-script #auto_subframe
+0:00:18 Tab11 FinishNav100
+0:00:18 Tab11 PageLoad
+0:00:18 Tab11 StartNav101 #renderer-script #auto_subframe
+0:00:18 Tab11 FinishNav101
+0:00:18 Tab11 PageLoad
+0:00:18 Tab11 StartNav102 #renderer-script #auto_subframe
+0:00:18 Tab11 FinishNav102
+0:00:18 Tab11 PageLoad
+0:00:18 Tab11 StartNav103 #renderer-script #auto_subframe
+0:00:18 Tab11 FinishNav103
+0:00:18 Tab11 PageLoad
+0:00:18 Tab11 StartNav104 #renderer-script #auto_subframe
+0:00:18 Tab11 FinishNav104
+0:00:18 Tab11 PageLoad
+0:00:18 Tab11 StartNav105 #renderer-script #auto_subframe
+0:00:18 Tab11 FinishNav105
+0:00:18 Tab11 PageLoad
+0:00:18 Tab11 StartNav106 #renderer-script #auto_subframe
+0:00:18 Tab11 FinishNav106
+0:00:18 Tab11 PageLoad
+0:00:18 Tab11 StartNav107 #renderer-user #auto_subframe
+0:00:18 Browser1 Close Tab11 at 1
+0:00:19 Tab12 StartNav108 #auto_toplevel
+0:00:19 Browser1 Insert active Tab12 at 1
+0:00:19 Tab12 FinishNav108
+0:00:19 Tab12 PageLoad
+0:00:19 Tab12 StartNav109 #typed
+0:00:19 Tab12 FinishNav109
+0:00:20 Tab12 StartNav110 #renderer-script #auto_subframe
+0:00:20 Tab12 FinishNav110
+0:00:20 Tab12 PageLoad
+0:00:20 Tab12 StartNav111 #renderer-script #auto_subframe
+0:00:20 Tab12 FinishNav111
+0:00:20 Tab12 PageLoad
+0:00:20 Tab12 StartNav112 #renderer-script #auto_subframe
+0:00:20 Tab12 FinishNav112
+0:00:20 Tab12 PageLoad
+0:00:20 Tab12 StartNav113 #renderer-script #auto_subframe
+0:00:20 Tab12 FinishNav113
+0:00:20 Tab12 PageLoad
+0:00:20 Browser1 Close Tab12 at 1
+0:00:21 Tab13 StartNav114 #auto_toplevel
+0:00:21 Browser1 Insert active Tab13 at 1
+0:00:21 Tab13 FinishNav114
+0:00:21 Tab13 PageLoad
+0:00:21 Tab13 StartNav115 #typed
+0:00:21 Tab13 FinishNav115
+0:00:21 Tab13 StartNav116 #renderer-script #auto_subframe
+0:00:21 Tab13 FinishNav116
+0:00:21 Tab13 PageLoad
+0:00:21 Tab13 StartNav117 #renderer-script #auto_subframe
+0:00:21 Tab13 FinishNav117
+0:00:21 Tab13 PageLoad
+0:00:22 Tab13 StartNav118 #renderer-script #auto_subframe
+0:00:22 Tab13 FinishNav118
+0:00:22 Tab13 PageLoad
+0:00:22 Tab13 StartNav119 #renderer-script #auto_subframe
+0:00:22 Tab13 FinishNav119
+0:00:22 Tab13 PageLoad
+0:00:22 Tab13 StartNav120 #renderer-script #auto_subframe
+0:00:22 Tab13 FinishNav120
+0:00:22 Tab13 PageLoad
+0:00:22 Tab13 StartNav121 #renderer-script #auto_subframe
+0:00:22 Tab13 FinishNav121
+0:00:22 Tab13 PageLoad
+0:00:22 Tab13 StartNav122 #renderer-script #auto_subframe
+0:00:22 Tab13 FinishNav122
+0:00:22 Tab13 PageLoad
+0:00:22 Tab13 StartNav123 #renderer-script #auto_subframe
+0:00:22 Tab13 FinishNav123
+0:00:22 Tab13 PageLoad
+0:00:22 Tab13 StartNav124 #renderer-user #auto_subframe
+0:00:22 Browser1 Close Tab13 at 1
+0:00:30 Tab1 RemoveInfobar43

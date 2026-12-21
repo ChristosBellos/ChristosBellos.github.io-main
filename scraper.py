@@ -537,7 +537,7 @@ def _pace(key: str, interval: float) -> None:
         _last_request[key] = time.monotonic()
 
 
-def _fetch_direct(url: str) -> str | None:
+def _fetch_direct(url: str, accept: Callable[[str], bool] | None = None) -> str | None:
     _pace("realgm", REALGM_MIN_INTERVAL)
     try:
         response = _session.get(url, timeout=20)
@@ -547,6 +547,8 @@ def _fetch_direct(url: str) -> str | None:
     if response.status_code >= 400 or _is_challenge(response.text):
         logger.info("Direct request blocked for %s (%s)", url, response.status_code)
         return None
+    if accept is not None:
+        return response.text if accept(response.text) else None
     if season_unavailable(response.text):
         return response.text
     if parse_stats_document(response.text).empty and "application/json" not in response.headers.get(
@@ -563,7 +565,7 @@ def _retry_after(response: requests.Response | None, default: float) -> float:
         return default
 
 
-def _fetch_rendered(url: str) -> str:
+def _fetch_rendered(url: str, accept: Callable[[str], bool] | None = None) -> str:
     last_error = "Ο πίνακας στατιστικών δεν ήταν διαθέσιμος."
     reader_url = READER_PREFIX + url
     headers = {"Accept": "text/plain", "User-Agent": BROWSER_HEADERS["User-Agent"]}
@@ -586,6 +588,12 @@ def _fetch_rendered(url: str) -> str:
                 time.sleep(pause)
             else:
                 time.sleep(2.0 * (attempt + 1))
+            continue
+        if accept is not None:
+            if accept(response.text):
+                return response.text
+            last_error = "Η σελίδα απάντησε χωρίς τα δεδομένα που χρειάζονται."
+            time.sleep(2.0 * (attempt + 1))
             continue
         if season_unavailable(response.text):
             return response.text
@@ -620,7 +628,7 @@ class _Browser:
         except Exception as exc:  # noqa: BLE001
             logger.info("Could not save the debug page: %s", exc)
 
-    def page_html(self, url: str) -> str:
+    def page_html(self, url: str, ready_js: str | None = None) -> str:
         if self._context is None:
             from playwright.sync_api import sync_playwright  # optional dependency
 
@@ -643,7 +651,7 @@ class _Browser:
             try:
                 # The page has empty layout tables; wait for one that holds real rows.
                 page.wait_for_function(
-                    "() => document.querySelectorAll('table tbody tr, table tr').length >= 6",
+                    ready_js or "() => document.querySelectorAll('table tbody tr, table tr').length >= 6",
                     timeout=90000,
                 )
             except Exception:
@@ -664,30 +672,52 @@ class _Browser:
 _browser = _Browser()
 
 
-def _fetch_browser(url: str) -> str | None:
+def _fetch_browser(
+    url: str,
+    accept: Callable[[str], bool] | None = None,
+    ready_js: str | None = None,
+) -> str | None:
     if not USE_BROWSER:
         return None
     try:
-        html = _browser.page_html(url)
+        html = _browser.page_html(url, ready_js)
     except Exception as exc:  # noqa: BLE001 - fall back to the reader
         logger.info("Browser read failed for %s: %s", url, exc)
         return None
+    if accept is not None:
+        return html if accept(html) else None
     if season_unavailable(html) or not parse_stats_document(html).empty:
         return html
+    try:  # the page loaded but holds no stats table we can read: keep it for a look
+        folder = Path(__file__).resolve().parent / "debug"
+        folder.mkdir(exist_ok=True)
+        name = re.sub(r"[^A-Za-z0-9]+", "-", url.split("/league/")[-1])[:60]
+        (folder / f"realgm-unreadable-{name}.html").write_text(html, encoding="utf-8")
+        logger.info("Page loaded but no stats table could be read: saved debug/realgm-unreadable-%s.html", name)
+    except OSError:
+        pass
     return None
 
 
-def fetch_page(url: str) -> str:
-    """Download a stats page: plain request, then Chrome if enabled, then the text reader."""
-    direct = _fetch_direct(url)
+def fetch_page(
+    url: str,
+    accept: Callable[[str], bool] | None = None,
+    ready_js: str | None = None,
+) -> str:
+    """Download a page: plain request, then Chrome if enabled, then the text reader.
+
+    ``accept`` says whether a downloaded page holds what the caller needs; by
+    default that is a RealGM statistics table. ``ready_js`` is what Chrome waits for.
+    """
+    direct = _fetch_direct(url, accept)
     if direct is not None and (
-        season_unavailable(direct) or not parse_stats_document(direct).empty
+        accept(direct) if accept is not None else (season_unavailable(direct) or not parse_stats_document(direct).empty)
     ):
         return direct
-    browsed = _fetch_browser(url)
+    browsed = _fetch_browser(url, accept, ready_js)
     if browsed is not None:
         return browsed
-    return _fetch_rendered(url)
+    return _fetch_rendered(url, accept)
 
 
 def _made_attempted(text: object) -> tuple[float | None, float | None]:
@@ -979,12 +1009,20 @@ def collect_played_opponent_rows(season: str = CURRENT_SEASON) -> list[dict[str,
 
 
 def refresh_played_opponents(season: str = CURRENT_SEASON, db_path: Path | str | None = None) -> int:
-    """Replace European opponents from the live feed and keep stored domestic lists."""
-    from database import list_played_opponents, replace_played_opponents
+    """Replace European opponents from the live feed and domestic ones from the stored results.
+
+    A team with no stored domestic game keeps its earlier domestic list.
+    """
+    from database import domestic_opponent_rows, list_played_opponents, replace_played_opponents
 
     existing = list_played_opponents(season, db_path)
     rows = collect_played_opponent_rows(season)
+    scheduled = domestic_opponent_rows(season, db_path)
+    covered = {str(row["team_name"]) for row in scheduled}
+    rows.extend(scheduled)
     for team_name, buckets in existing.items():
+        if team_name in covered:
+            continue
         for index, opponent_name in enumerate(buckets.get("domestic") or [], start=1):
             rows.append(
                 {

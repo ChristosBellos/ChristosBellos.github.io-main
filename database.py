@@ -149,6 +149,23 @@ def init_db(db_path: Path | str | None = None) -> None:
                 note TEXT,
                 PRIMARY KEY (league_code, season)
             );
+
+            CREATE TABLE IF NOT EXISTS schedule_games (
+                game_id INTEGER PRIMARY KEY,
+                league_code TEXT NOT NULL,
+                season TEXT NOT NULL,
+                game_date TEXT NOT NULL,
+                home_name TEXT NOT NULL,
+                away_name TEXT NOT NULL,
+                home_score REAL,
+                away_score REAL
+            );
+
+            CREATE TABLE IF NOT EXISTS schedule_days (
+                day TEXT PRIMARY KEY,
+                fetched_at TEXT NOT NULL,
+                games INTEGER NOT NULL
+            );
             """
         )
         _ensure_column(connection, "competition_stats", "opp_ppg", "REAL")
@@ -232,6 +249,125 @@ def replace_played_opponents(
             saved += 1
         connection.commit()
     return saved
+
+
+def store_schedule_day(
+    day: str,
+    games: list[dict[str, object]],
+    db_path: Path | str | None = None,
+) -> int:
+    """Save the games of one schedule day and remember that the day was read."""
+    init_db(db_path)
+    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    saved = 0
+    with connect(db_path) as connection:
+        for game in games:
+            home = canonical_team_name(str(game.get("home") or ""))
+            away = canonical_team_name(str(game.get("away") or ""))
+            if not home or not away or not game.get("league_code"):
+                continue
+            connection.execute(
+                """
+                INSERT OR REPLACE INTO schedule_games
+                    (game_id, league_code, season, game_date, home_name, away_name, home_score, away_score)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(game["game_id"]),
+                    str(game["league_code"]),
+                    str(game.get("season") or CURRENT_SEASON),
+                    str(game.get("game_date") or day),
+                    home,
+                    away,
+                    _number(game.get("home_score")),
+                    _number(game.get("away_score")),
+                ),
+            )
+            saved += 1
+        connection.execute(
+            "INSERT OR REPLACE INTO schedule_days (day, fetched_at, games) VALUES (?, ?, ?)",
+            (day, now, saved),
+        )
+        connection.commit()
+    return saved
+
+
+def schedule_days_done(db_path: Path | str | None = None) -> set[str]:
+    init_db(db_path)
+    with connect(db_path) as connection:
+        return {row["day"] for row in connection.execute("SELECT day FROM schedule_days")}
+
+
+def domestic_opponent_rows(
+    season: str = CURRENT_SEASON,
+    db_path: Path | str | None = None,
+) -> list[dict[str, object]]:
+    """Opponents of every team in finished domestic games, in the order they were played."""
+    init_db(db_path)
+    rows: list[dict[str, object]] = []
+    order: dict[str, int] = {}
+    with connect(db_path) as connection:
+        games = connection.execute(
+            """
+            SELECT home_name, away_name FROM schedule_games
+            WHERE season = ? AND home_score IS NOT NULL AND away_score IS NOT NULL
+            ORDER BY game_date, game_id
+            """,
+            (season,),
+        ).fetchall()
+    for game in games:
+        for team, opponent in ((game["home_name"], game["away_name"]), (game["away_name"], game["home_name"])):
+            order[team] = order.get(team, 0) + 1
+            rows.append(
+                {"team_name": team, "opponent_name": opponent, "scope": "domestic", "game_order": order[team]}
+            )
+    return rows
+
+
+def _fill_schedule_points(connection: sqlite3.Connection) -> dict[str, object]:
+    """Points allowed per game from stored domestic results.
+
+    A competition row gets ``opp_ppg`` only when the schedule holds exactly its
+    GP games and their scoring average agrees with the stored one, so a missing
+    day can never produce a wrong number.
+    """
+    series: dict[tuple[str, str, str], list[tuple[float, float]]] = {}
+    for game in connection.execute(
+        """
+        SELECT league_code, season, home_name, away_name, home_score, away_score
+        FROM schedule_games WHERE home_score IS NOT NULL AND away_score IS NOT NULL
+        """
+    ):
+        for team, points, allowed in (
+            (game["home_name"], game["home_score"], game["away_score"]),
+            (game["away_name"], game["away_score"], game["home_score"]),
+        ):
+            series.setdefault((team, game["league_code"], game["season"]), []).append(
+                (float(points), float(allowed))
+            )
+    updated = 0
+    unmatched: list[str] = []
+    for comp in connection.execute(
+        """
+        SELECT c.id, t.name, c.league_code, c.season, c.gp, c.ppg
+        FROM competition_stats c JOIN teams t ON t.id = c.team_id
+        WHERE c.league_code NOT IN ('euroleague', 'eurocup')
+        """
+    ).fetchall():
+        games_played = int(round(float(comp["gp"] or 0)))
+        games = series.get((comp["name"], comp["league_code"], comp["season"]), [])
+        if games_played <= 0 or len(games) != games_played:
+            unmatched.append(f"{comp['name']} {comp['league_code']}")
+            continue
+        if abs(sum(points for points, _ in games) / games_played - float(comp["ppg"] or 0)) > 0.6:
+            unmatched.append(f"{comp['name']} {comp['league_code']}")
+            continue
+        connection.execute(
+            "UPDATE competition_stats SET opp_ppg = ? WHERE id = ?",
+            (sum(allowed for _, allowed in games) / games_played, comp["id"]),
+        )
+        updated += 1
+    return {"schedule_rows": updated, "schedule_unmatched": unmatched}
 
 
 def list_played_opponents(
@@ -956,6 +1092,9 @@ def refresh_advanced_stats(db_path: Path | str | None = None) -> dict[str, objec
         report.update(_fill_opponent_points(db_path))
     except Exception as exc:  # noqa: BLE001 - counting stats can still be rated
         report["error"] = str(exc)
+    with connect(db_path) as connection:
+        report.update(_fill_schedule_points(connection))
+        connection.commit()
     report["advanced_rows"] = store_advanced_stats(db_path)
     return report
 

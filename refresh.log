@@ -1,12 +1,12 @@
 ﻿**********************
 Windows PowerShell transcript start
-Start time: 20261221104755
+Start time: 20261221124033
 Username: CHRISTOS_BELLOS\xrist
 RunAs User: CHRISTOS_BELLOS\xrist
 Configuration Name: 
 Machine: CHRISTOS_BELLOS (Microsoft Windows NT 10.0.26300.0)
-Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\refresh.ps1 -SkipLogs
-Process ID: 15068
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\refresh.ps1 -Only greek_a1 -SkipLogs
+Process ID: 22392
 PSVersion: 5.1.26100.10248
 PSEdition: Desktop
 PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
@@ -16,13 +16,25 @@ WSManStackVersion: 3.0
 PSRemotingProtocolVersion: 2.3
 SerializationVersion: 1.1.0.1
 **********************
+INFO Direct request blocked for https://basketball.realgm.com/international/schedules/2026-12-20 (403)
+[11/12] Πρόγραμμα αγώνων 2026-12-21...
+INFO Direct request blocked for https://basketball.realgm.com/international/schedules/2026-12-21 (403)
+[12/12] Ολοκληρώθηκε το πρόγραμμα αγώνων
+[1/1] Ενημέρωση: opponents...
+[1/1] Ενημέρωση: advanced...
 
+=== Αποτέλεσμα ανανέωσης ===
+OK    Greek HEBA A1: 14 ομάδες
 
-Some competitions could not be read. Their stored numbers were kept; see the FAIL lines above.
+Γραμμές στατιστικών που αποθηκεύτηκαν: 14
+Πρόγραμμα αγώνων: 12 ημέρες διαβάστηκαν, 237 εγχώριοι αγώνες
+Αντίπαλοι που αποθηκεύτηκαν (Ευρώπη και εγχώρια): 1017
+Γραμμές με ratings: 484, με πόντους αντιπάλου: 92 (Ευρώπη) + 0 (εγχώρια)
+Το site ενημερώθηκε: stats-data.json
 
 Local files updated: data\basketball.db and stats-data.json
 To publish, run the task 'Stats: refresh + publish site' or commit and push in VS Code.
 **********************
 Windows PowerShell transcript end
-End time: 20261221105028
+End time: 20261221124109
 **********************

@@ -2,10 +2,12 @@
 # Run it from VS Code: Ctrl+Shift+P -> Tasks: Run Task -> "Stats: refresh database + site".
 # Add -Publish to also commit and push the two files to origin/main.
 #   -SkipLogs   skip the per-game Euroleague/Eurocup download (faster)
+#   -SkipSchedule  skip reading the domestic game schedule
 #   -Only       comma separated league codes, e.g. -Only "greek_a1,euroleague"
 param(
     [switch]$Publish,
     [switch]$SkipLogs,
+    [switch]$SkipSchedule,
     [string]$Only = ""
 )
 
@@ -58,6 +60,7 @@ if (Test-Path $requirements) {
 
 $arguments = @("-u", "refresh.py")
 if ($SkipLogs) { $arguments += "--no-logs" }
+if ($SkipSchedule) { $arguments += "--no-schedule" }
 if ($Only) { $arguments += @("--only", $Only) }
 & $venvPython @arguments
 $code = $LASTEXITCODE

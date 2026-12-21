@@ -27,6 +27,7 @@ from database import (
     upsert_team_stats,
 )
 from export_web import OUTPUT, write_payload
+from schedule import refresh_schedule
 from scraper import (
     CURRENT_SEASON,
     LEAGUES,
@@ -60,6 +61,7 @@ def run_refresh(
     *,
     only: list[str] | None = None,
     game_logs: bool = True,
+    schedule: bool = True,
     publish: bool = True,
     db_path: Path | str | None = None,
     site_file: Path | None = None,
@@ -75,9 +77,11 @@ def run_refresh(
     saved = upsert_team_stats(frame, db_path, leagues_failed=len(failed)) if not frame.empty else 0
     record_league_status(reports, db_path)
 
-    steps: list[tuple[str, StepFn]] = [
-        ("opponents", lambda: refresh_played_opponents(CURRENT_SEASON, db_path)),
-    ]
+    steps: list[tuple[str, StepFn]] = []
+    if schedule:
+        # Domestic results come first: opponents and points allowed are built from them.
+        steps.append(("schedule", lambda: refresh_schedule(CURRENT_SEASON, db_path, progress)))
+    steps.append(("opponents", lambda: refresh_played_opponents(CURRENT_SEASON, db_path)))
     if game_logs:
         steps.append(("game_logs", lambda: refresh_euro_game_logs(CURRENT_SEASON, db_path)))
     steps.append(("advanced", lambda: refresh_advanced_stats(db_path)))
@@ -131,14 +135,28 @@ def print_summary(result: dict[str, object]) -> None:
     details: dict[str, object] = result["details"]  # type: ignore[assignment]
     print()
     print(f"Γραμμές στατιστικών που αποθηκεύτηκαν: {result['saved']}")
+    if isinstance(details.get("schedule"), dict):
+        info = details["schedule"]
+        print(
+            f"Πρόγραμμα αγώνων: {info['days']} ημέρες διαβάστηκαν, {info['games']} εγχώριοι αγώνες"
+            + (f", {info['failed_days']} ημέρες απέτυχαν (θα ξαναδοκιμαστούν)" if info["failed_days"] else "")
+        )
+        if info.get("stopped_early"):
+            print(
+                f"ΠΡΟΣΟΧΗ: το πρόγραμμα σταμάτησε νωρίς μετά από συνεχόμενες αποτυχίες· "
+                f"απομένουν {info['remaining_days']} ημέρες. Η RealGM μπλοκάρει; Δες REALGM_BROWSER=1."
+            )
     if "opponents" in details:
-        print(f"Αντίπαλοι (Ευρώπη) που αποθηκεύτηκαν: {details['opponents']}")
+        print(f"Αντίπαλοι που αποθηκεύτηκαν (Ευρώπη και εγχώρια): {details['opponents']}")
     if "game_logs" in details:
         added = details["game_logs"]
         print(f"Νέοι αγώνες στο αρχείο αγώνων: {added}")
     advanced = details.get("advanced")
     if isinstance(advanced, dict):
-        print(f"Γραμμές με ratings: {advanced.get('advanced_rows')}, με πόντους αντιπάλου: {advanced.get('opponent_rows')}")
+        print(
+            f"Γραμμές με ratings: {advanced.get('advanced_rows')}, με πόντους αντιπάλου: "
+            f"{advanced.get('opponent_rows')} (Ευρώπη) + {advanced.get('schedule_rows')} (εγχώρια)"
+        )
     for name, message in (result["errors"] or {}).items():  # type: ignore[union-attr]
         print(f"ΣΦΑΛΜΑ στο βήμα '{name}': {message}")
     if result["published"]:
@@ -165,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Refresh stats, database and site file.")
     parser.add_argument("--only", help="comma separated league codes, e.g. euroleague,greek_a1")
     parser.add_argument("--no-logs", action="store_true", help="skip the per-game Euroleague/Eurocup download")
+    parser.add_argument("--no-schedule", action="store_true", help="skip reading the domestic game schedule")
     parser.add_argument("--no-publish", action="store_true", help="do not rewrite stats-data.json")
     parser.add_argument("--retry-wait", type=float, default=45.0, help="seconds before failed leagues are retried")
     args = parser.parse_args(argv)
@@ -180,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
             show,
             only=only,
             game_logs=not args.no_logs,
+            schedule=not args.no_schedule,
             publish=not args.no_publish,
             retry_wait=args.retry_wait,
         )
