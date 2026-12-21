@@ -1,3 +1,6 @@
-2026/12/21-13:30:17.820 64a0 Reusing MANIFEST C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\.browser-profile\Default\Local Storage\leveldb/MANIFEST-000001
-2026/12/21-13:30:17.822 64a0 Recovering log #4
-2026/12/21-13:30:17.826 64a0 Reusing old log C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\.browser-profile\Default\Local Storage\leveldb/000004.log 
+2026/12/21-14:06:59.570 6df8 Reusing MANIFEST C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\.browser-profile\Default\Local Storage\leveldb/MANIFEST-000001
+2026/12/21-14:06:59.571 6df8 Recovering log #4
+2026/12/21-14:06:59.573 6df8 Reusing old log C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\.browser-profile\Default\Local Storage\leveldb/000004.log 
+2026/12/21-14:07:59.589 6df8 Level-0 table #8: started
+2026/12/21-14:07:59.635 6df8 Level-0 table #8: 19353 bytes OK
+2026/12/21-14:07:59.638 6df8 Delete type=0 #4
