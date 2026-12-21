@@ -62,6 +62,7 @@ def run_refresh(
     only: list[str] | None = None,
     game_logs: bool = True,
     schedule: bool = True,
+    reread_schedule: bool = False,
     publish: bool = True,
     db_path: Path | str | None = None,
     site_file: Path | None = None,
@@ -80,7 +81,7 @@ def run_refresh(
     steps: list[tuple[str, StepFn]] = []
     if schedule:
         # Domestic results come first: opponents and points allowed are built from them.
-        steps.append(("schedule", lambda: refresh_schedule(CURRENT_SEASON, db_path, progress)))
+        steps.append(("schedule", lambda: refresh_schedule(CURRENT_SEASON, db_path, progress, force=reread_schedule)))
     steps.append(("opponents", lambda: refresh_played_opponents(CURRENT_SEASON, db_path)))
     if game_logs:
         steps.append(("game_logs", lambda: refresh_euro_game_logs(CURRENT_SEASON, db_path)))
@@ -184,6 +185,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", help="comma separated league codes, e.g. euroleague,greek_a1")
     parser.add_argument("--no-logs", action="store_true", help="skip the per-game Euroleague/Eurocup download")
     parser.add_argument("--no-schedule", action="store_true", help="skip reading the domestic game schedule")
+    parser.add_argument(
+        "--reread-schedule",
+        action="store_true",
+        help="read every schedule day again (once, after a new league such as the Champions League is added)",
+    )
     parser.add_argument("--no-publish", action="store_true", help="do not rewrite stats-data.json")
     parser.add_argument("--retry-wait", type=float, default=45.0, help="seconds before failed leagues are retried")
     args = parser.parse_args(argv)
@@ -200,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             only=only,
             game_logs=not args.no_logs,
             schedule=not args.no_schedule,
+            reread_schedule=args.reread_schedule,
             publish=not args.no_publish,
             retry_wait=args.retry_wait,
         )

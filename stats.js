@@ -1,7 +1,7 @@
 const I18N = {
   el: {
     title: "Στατιστικά ομάδων",
-    kicker: "EuroLeague · EuroCup · εγχώρια",
+    kicker: "EuroLeague · EuroCup · Champions League · εγχώρια",
     intro: "Η σελίδα δείχνει τη σεζόν 2026-27 σε τρεις όψεις: συμψηφισμένα, μόνο την ευρωπαϊκή διοργάνωση και μόνο το εγχώριο πρωτάθλημα. Ο ενιαίος μέσος σταθμίζεται μόνο μέσα σε αυτή τη σεζόν. Η περσινή αντίστοιχη αγωνιστική μένει χωριστή επιλογή.",
     back: "Πίσω στο site",
     search: "Αναζήτηση ομάδας",
@@ -56,7 +56,7 @@ const I18N = {
   },
   en: {
     title: "Team statistics",
-    kicker: "EuroLeague · EuroCup · domestic",
+    kicker: "EuroLeague · EuroCup · Champions League · domestic",
     intro: "The page shows the 2026-27 season in three views: combined, the European competition only, and the domestic league only. The combined average is weighted only within that season. Last year's matching round stays a separate option.",
     back: "Back to the site",
     search: "Search for a team",

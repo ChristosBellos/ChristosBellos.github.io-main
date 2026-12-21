@@ -6,8 +6,9 @@ day therefore covers every domestic league. The days already read are stored,
 so the first run walks the season from its start and later runs read only the
 last few days.
 
-From these games the app gets, for every domestic league: the opponents each
-team has played, in order, and the points its opponents scored (``opp_ppg``).
+From these games the app gets, for every league kept here (the domestic leagues
+and the Basketball Champions League): the opponents each team has played, in
+order, and the points its opponents scored (``opp_ppg``).
 """
 
 from __future__ import annotations
@@ -29,7 +30,10 @@ logger = logging.getLogger(__name__)
 SCHEDULE_URL = "https://basketball.realgm.com/international/schedules/{day}"
 EUROPEAN_CODES = frozenset({"euroleague", "eurocup"})  # these come from the official API
 # RealGM names the competition differently from our own league list in places.
-LEAGUE_NAME_ALIASES = {"adriatic league liga aba": "aba"}
+LEAGUE_NAME_ALIASES = {
+    "adriatic league liga aba": "aba",
+    "basketball champions league europe": "bcl",  # the "- Qualification" rounds are a different name and stay out
+}
 
 # A day page is ready when it holds game rows or says that nothing is scheduled.
 READY_JS = (
@@ -189,11 +193,13 @@ def refresh_schedule(
     start: date | None = None,
     refetch_days: int = 3,
     max_consecutive_failures: int = 3,
+    force: bool = False,
 ) -> dict[str, int]:
     """Read every schedule day not stored yet, plus the last few days, and save the games.
 
     A day is saved as soon as it is read, so a closed window or a failure loses
-    nothing; the next run continues with the remaining days.
+    nothing; the next run continues with the remaining days. ``force`` reads
+    every day again, which is needed once after a new league is added.
     """
     from database import schedule_days_done, store_schedule_day
 
@@ -205,7 +211,7 @@ def refresh_schedule(
     cursor = first
     while cursor <= today:
         stamp = cursor.isoformat()
-        if stamp not in done or cursor >= recent_from:
+        if force or stamp not in done or cursor >= recent_from:
             days.append(stamp)
         cursor += timedelta(days=1)
 

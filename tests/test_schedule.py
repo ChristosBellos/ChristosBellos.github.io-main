@@ -237,5 +237,60 @@ class DownloadTests(unittest.TestCase):
         self.assertGreater(result["remaining_days"], 80)
 
 
+BCL_ROWS = "\n".join(
+    [
+        "| Date | Away Team | Home Team | Result | Venue |",
+        "| --- | --- | --- | --- | --- |",
+        f"| Dec 15, 2026<br>12:00 PM ET | {team(8, 'Greek-HEBA-A1', 75, 'AEK Athens')} | {team(4, 'Spanish-ACB', 43, 'Unicaja')} | [80-90]({BOX.format(slug='AEK-Athens-at-Unicaja', gid=700001)}) | Basketball Champions League Europe |",
+        f"| Dec 16, 2026<br>12:00 PM ET | {team(8, 'Greek-HEBA-A1', 98, 'Peristeri Betsson')} | {team(8, 'Greek-HEBA-A1', 75, 'AEK Athens')} | [70-82]({BOX.format(slug='Peristeri-Betsson-at-AEK-Athens', gid=700002)}) | Basketball Champions League Europe |",
+        f"| Dec 17, 2026<br>12:00 PM ET | {team(8, 'Greek-HEBA-A1', 98, 'Peristeri Betsson')} | {team(4, 'Spanish-ACB', 43, 'Unicaja')} | [Preview]({PRE.format(slug='Peristeri-Betsson-at-Unicaja', gid=700003)}) | Basketball Champions League Europe |",
+        f"| Dec 15, 2026<br>1:00 PM ET | {team(8, 'Greek-HEBA-A1', 98, 'Peristeri Betsson')} | {team(4, 'Spanish-ACB', 43, 'Unicaja')} | [60-70]({BOX.format(slug='Peristeri-Betsson-at-Unicaja', gid=700004)}) | Basketball Champions League Europe - Qualification |",
+    ]
+)
+
+
+class ChampionsLeagueTests(unittest.TestCase):
+    def test_bcl_games_are_kept_but_not_its_qualification(self) -> None:
+        kept = {game["game_id"]: game for game in schedule.domestic_games(BCL_ROWS)}
+        self.assertEqual(set(kept), {700001, 700002, 700003})
+        self.assertEqual(kept[700001]["league_code"], "bcl")
+
+    def test_bcl_opponents_are_europe_and_points_allowed_are_filled(self) -> None:
+        bcl = {"league_code": "bcl", "league_name": "Basketball Champions League", "scope": "europe",
+               "country": "Ευρώπη", "season": "2026-27", "url": "https://example.test/bcl"}
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "basketball.db"
+            upsert_team_stats(
+                annotate(pd.DataFrame([stats_row("AEK Athens", 2, 81.0), stats_row("Unicaja", 1, 90.0)]), bcl, "RealGM"),
+                db,
+            )
+            store_schedule_day("2026-12-16", [{**g, "season": "2026-27"} for g in schedule.domestic_games(BCL_ROWS)], db)
+            rows = domestic_opponent_rows("2026-27", db)
+            aek = [(row["scope"], row["opponent_name"]) for row in rows if row["team_name"] == "AEK Athens"]
+            self.assertEqual(aek, [("europe", "Unicaja"), ("europe", "Peristeri Betsson")])
+            refresh_advanced_stats(db)
+            with connect(db) as connection:
+                opp = {
+                    row["name"]: row["opp_ppg"]
+                    for row in connection.execute(
+                        "SELECT t.name, c.opp_ppg FROM competition_stats c JOIN teams t ON t.id = c.team_id"
+                    )
+                }
+            self.assertAlmostEqual(opp["AEK Athens"], 80.0)  # (90 + 70) / 2
+            self.assertAlmostEqual(opp["Unicaja"], 80.0)  # AEK scored 80
+
+
+class EuropeMergeTests(unittest.TestCase):
+    def test_feed_and_schedule_opponents_are_merged_and_renumbered(self) -> None:
+        from scraper import _merge_europe_opponents
+
+        api = [{"team_name": "X", "opponent_name": "A", "scope": "europe", "game_order": 1},
+               {"team_name": "X", "opponent_name": "B", "scope": "europe", "game_order": 2}]
+        sched = [{"team_name": "X", "opponent_name": "B", "scope": "europe", "game_order": 1},
+                 {"team_name": "X", "opponent_name": "C", "scope": "europe", "game_order": 2}]
+        merged = _merge_europe_opponents(api, sched)
+        self.assertEqual([(r["opponent_name"], r["game_order"]) for r in merged], [("A", 1), ("B", 2), ("C", 3)])
+
+
 if __name__ == "__main__":
     unittest.main()

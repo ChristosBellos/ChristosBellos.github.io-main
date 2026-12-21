@@ -94,6 +94,17 @@ LEAGUES: list[dict[str, str]] = [
         "url": "https://basketball.realgm.com/international/league/2/Eurocup/team-stats/2027/points/Team_Totals",
     },
     {
+        "league_code": "bcl",
+        "league_name": "Basketball Champions League",
+        "scope": "europe",
+        "country": "Ευρώπη",
+        "season": CURRENT_SEASON,
+        "url": (
+            "https://basketball.realgm.com/international/league/106/"
+            "Basketball-Champions-League-Europe/team-stats/2027/points/Team_Totals"
+        ),
+    },
+    {
         "league_code": "aba",
         "league_name": "Liga ABA",
         "scope": "regional",
@@ -1008,6 +1019,28 @@ def collect_played_opponent_rows(season: str = CURRENT_SEASON) -> list[dict[str,
     return rows
 
 
+def _merge_europe_opponents(
+    api_rows: list[dict[str, object]],
+    schedule_rows: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    """Unique European opponents per team: official feed first, then the schedule, renumbered."""
+    order: dict[str, list[str]] = {}
+    for row in [*api_rows, *schedule_rows]:
+        if row.get("scope") != "europe":
+            continue
+        names = order.setdefault(str(row["team_name"]), [])
+        opponent = str(row["opponent_name"])
+        if opponent not in names:
+            names.append(opponent)
+    merged = [row for row in api_rows if row.get("scope") != "europe"]
+    for team_name, opponents in order.items():
+        for index, opponent in enumerate(opponents, start=1):
+            merged.append(
+                {"team_name": team_name, "opponent_name": opponent, "scope": "europe", "game_order": index}
+            )
+    return merged
+
+
 def refresh_played_opponents(season: str = CURRENT_SEASON, db_path: Path | str | None = None) -> int:
     """Replace European opponents from the live feed and domestic ones from the stored results.
 
@@ -1018,6 +1051,10 @@ def refresh_played_opponents(season: str = CURRENT_SEASON, db_path: Path | str |
     existing = list_played_opponents(season, db_path)
     rows = collect_played_opponent_rows(season)
     scheduled = domestic_opponent_rows(season, db_path)
+    # Games of the Champions League come from the RealGM schedule as scope "europe";
+    # they join the Euroleague/Eurocup list of the same team (no repeated opponent).
+    rows = _merge_europe_opponents(rows, [row for row in scheduled if row["scope"] == "europe"])
+    scheduled = [row for row in scheduled if row["scope"] == "domestic"]
     covered = {str(row["team_name"]) for row in scheduled}
     rows.extend(scheduled)
     for team_name, buckets in existing.items():

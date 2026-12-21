@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parent
 DB_PATH = ROOT / "data" / "basketball.db"
 
 SCOPE_ORDER = {"europe": 0, "regional": 1, "domestic": 2}
+# European competitions read from the RealGM daily schedule (the Euroleague and Eurocup use the official feed).
+SCHEDULE_EUROPE_CODES = frozenset({"bcl"})
 # These clubs' national championship is not published separately. Their Liga ABA
 # line is the domestic league on the chart page.
 DOMESTIC_VIA_ABA = frozenset(
@@ -302,24 +304,35 @@ def domestic_opponent_rows(
     season: str = CURRENT_SEASON,
     db_path: Path | str | None = None,
 ) -> list[dict[str, object]]:
-    """Opponents of every team in finished domestic games, in the order they were played."""
+    """Opponents of every team in finished schedule games, in the order they were played.
+
+    Domestic games count every game. Games of a European competition read from
+    the schedule (the Champions League) get scope ``europe`` and list each opponent once.
+    """
     init_db(db_path)
     rows: list[dict[str, object]] = []
-    order: dict[str, int] = {}
+    order: dict[tuple[str, str], int] = {}
+    seen: dict[tuple[str, str], set[str]] = {}
     with connect(db_path) as connection:
         games = connection.execute(
             """
-            SELECT home_name, away_name FROM schedule_games
+            SELECT home_name, away_name, league_code FROM schedule_games
             WHERE season = ? AND home_score IS NOT NULL AND away_score IS NOT NULL
             ORDER BY game_date, game_id
             """,
             (season,),
         ).fetchall()
     for game in games:
+        scope = "europe" if game["league_code"] in SCHEDULE_EUROPE_CODES else "domestic"
         for team, opponent in ((game["home_name"], game["away_name"]), (game["away_name"], game["home_name"])):
-            order[team] = order.get(team, 0) + 1
+            key = (team, scope)
+            if scope == "europe":
+                if opponent in seen.setdefault(key, set()):
+                    continue
+                seen[key].add(opponent)
+            order[key] = order.get(key, 0) + 1
             rows.append(
-                {"team_name": team, "opponent_name": opponent, "scope": "domestic", "game_order": order[team]}
+                {"team_name": team, "opponent_name": opponent, "scope": scope, "game_order": order[key]}
             )
     return rows
 
