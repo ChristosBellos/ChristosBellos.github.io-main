@@ -13,6 +13,8 @@ param(
 # lines) into a fatal error in Windows PowerShell 5.1, so the refresh died early.
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
+# Keep a log of every run (also for the scheduled task, whose window closes at once).
+Start-Transcript -Path (Join-Path $PSScriptRoot "refresh.log") -Force | Out-Null
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $env:PYTHONUTF8 = "1"
 $env:PYTHONIOENCODING = "utf-8"
@@ -38,6 +40,10 @@ if (-not (Test-Path $venvPython)) {
 
 # Install packages only when requirements.txt changed, not on every run.
 $requirements = Join-Path $PSScriptRoot "requirements.txt"
+if (-not (Test-Path $requirements)) {
+    Write-Host "requirements.txt is missing, so the packages (pandas ...) cannot be installed." -ForegroundColor Red
+    exit 2
+}
 if (Test-Path $requirements) {
     $stamp = Join-Path $PSScriptRoot ".venv\requirements.hash"
     $hash = (Get-FileHash $requirements -Algorithm SHA256).Hash
@@ -56,12 +62,12 @@ if ($Only) { $arguments += @("--only", $Only) }
 & $venvPython @arguments
 $code = $LASTEXITCODE
 
-if ($code -eq 2) {
+if ($code -ne 0 -and $code -ne 10) {
     Write-Host ""
-    Write-Host "The refresh failed. Nothing was published." -ForegroundColor Red
+    Write-Host "The refresh failed (exit code $code). Nothing was published. See the lines above or refresh.log." -ForegroundColor Red
     exit 2
 }
-if ($code -eq 1) {
+if ($code -eq 10) {
     Write-Host ""
     Write-Host "Some competitions could not be read. Their stored numbers were kept; see the FAIL lines above." -ForegroundColor Yellow
 }

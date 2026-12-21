@@ -97,7 +97,7 @@ class PipelineTests(unittest.TestCase):
                  mock.patch.object(refresh, "refresh_advanced_stats", return_value={"advanced_rows": 2}):
                 result = refresh.run_refresh(db_path=db, site_file=site)
 
-            self.assertEqual(refresh.exit_code(result), 1)
+            self.assertEqual(refresh.exit_code(result), 10)
             self.assertEqual(result["saved"], 1)
             payload = json.loads(site.read_text(encoding="utf-8"))
             names = {team["name"] for team in payload["teams"]}
@@ -124,7 +124,7 @@ class PipelineTests(unittest.TestCase):
                 result = refresh.run_refresh(db_path=db, site_file=site)
             self.assertIn("opponents", result["errors"])
             self.assertTrue(site.exists())
-            self.assertEqual(refresh.exit_code(result), 1)
+            self.assertEqual(refresh.exit_code(result), 10)
 
     def test_total_failure_exits_with_error(self) -> None:
         reports = [{"ok": False, "error": "x"}]
@@ -176,6 +176,57 @@ class RetryTests(unittest.TestCase):
             text = scraper._fetch_rendered("https://basketball.realgm.com/x")
         self.assertIn("not available", text)
         self.assertIn(7.0, waits)
+
+
+class EuroApiTests(unittest.TestCase):
+    def test_429_is_waited_out(self) -> None:
+        import io
+        import urllib.error
+
+        calls = {"n": 0}
+        waits: list[float] = []
+
+        class Reply(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(request, timeout=None):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise urllib.error.HTTPError(request.full_url, 429, "Too Many Requests", {"Retry-After": "6"}, None)
+            return Reply(b'{"ok": true}')
+
+        with mock.patch.object(scraper.urllib.request, "urlopen", fake_open), \
+             mock.patch.object(scraper.time, "sleep", lambda seconds: waits.append(seconds)):
+            self.assertEqual(scraper._fetch_json("https://example.test/x"), {"ok": True})
+        self.assertEqual(calls["n"], 3)
+        self.assertIn(6.0, waits)
+
+    def test_game_logs_are_saved_in_batches_until_all_are_stored(self) -> None:
+        feed = {"data": [{"gameCode": code, "round": (code + 1) // 2, "played": True, "utcDate": "",
+                          "local": {"club": {"name": "Olympiacos"}}, "road": {"club": {"name": "Real Madrid"}}}
+                         for code in range(1, 31)]}
+
+        def fake_fetch(url: str) -> dict:
+            if "/stats" in url:
+                side = {"total": {"points": 80, "fieldGoalsMadeTotal": 28, "fieldGoalsAttemptedTotal": 60}}
+                return {"local": side, "road": side}
+            return feed
+
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "basketball.db"
+            init_db(db)
+            with mock.patch.object(scraper, "_fetch_json", fake_fetch), \
+                 mock.patch.object(scraper, "euroleague_api_codes", return_value=("E", "E2026")), \
+                 mock.patch.object(scraper, "GAME_LOG_BATCH", 12):
+                report = scraper.refresh_euro_game_logs("2026-27", db)
+                self.assertEqual(report["euroleague"], 30)
+                self.assertEqual(len(stored_game_codes("euroleague", "2026-27", db)), 30)
+                again = scraper.refresh_euro_game_logs("2026-27", db)  # nothing new: nothing requested
+                self.assertEqual(again["euroleague"], 0)
 
 
 if __name__ == "__main__":

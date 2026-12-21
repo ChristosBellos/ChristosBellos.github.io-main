@@ -4,9 +4,10 @@ Run from VS Code (Tasks: Run Task) or with ``python refresh.py``. The
 Streamlit button calls the same ``run_refresh``, so both paths always do the
 same work.
 
-Exit code: 0 everything updated, 1 some competitions could not be read (their
+Exit code: 0 everything updated, 10 some competitions could not be read (their
 stored numbers were kept and the site was still published), 2 the refresh or
-the publish itself failed.
+the publish itself failed. Any other code (1 is what Python uses for an
+unhandled error) means the program crashed.
 """
 
 from __future__ import annotations
@@ -151,7 +152,7 @@ def exit_code(result: dict[str, object]) -> int:
     if "publish" in errors or (failed and len(failed) == len(reports)):
         return 2
     if failed or errors:
-        return 1
+        return 10
     return 0
 
 

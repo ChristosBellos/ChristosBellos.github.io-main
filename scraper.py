@@ -14,7 +14,9 @@ import json
 import logging
 import os
 import re
+import threading
 import time
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -521,14 +523,18 @@ def annotate(frame: pd.DataFrame, league: dict[str, str], source_name: str) -> p
 
 
 _last_request: dict[str, float] = {}
+_pace_lock = threading.Lock()
+GAME_LOG_BATCH = 12  # games downloaded and saved per batch
+EURO_API_INTERVAL = 0.7  # seconds between requests to the Euroleague API (it answers 429 to bursts)
 
 
 def _pace(key: str, interval: float) -> None:
     """Wait until at least ``interval`` seconds have passed since the last request for ``key``."""
-    wait = _last_request.get(key, 0.0) + interval - time.monotonic()
-    if wait > 0:
-        time.sleep(wait)
-    _last_request[key] = time.monotonic()
+    with _pace_lock:
+        wait = _last_request.get(key, 0.0) + interval - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _last_request[key] = time.monotonic()
 
 
 def _fetch_direct(url: str) -> str | None:
@@ -980,10 +986,26 @@ def refresh_euro_game_logs(
             continue
         competition, season_code = codes
         known = stored_game_codes(league_code, season, db_path)
-        fresh = collect_euro_game_logs(competition, season_code, league_code, season, skip_codes=known)
-        added = int(len(fresh)) // 2 if not fresh.empty else 0
-        if not fresh.empty:
-            merge_game_logs(fresh, league_code, season, db_path)
+        tried: set[int] = set()
+        added = 0
+        # Small batches, each saved at once: a rate limit or a closed window
+        # loses at most one batch, and the next run continues where this one stopped.
+        while True:
+            fresh = collect_euro_game_logs(
+                competition,
+                season_code,
+                league_code,
+                season,
+                skip_codes=known | tried,
+                max_games=GAME_LOG_BATCH,
+            )
+            attempted = {code for code in fresh.attrs.get("attempted", []) if code is not None}
+            if not attempted:
+                break
+            tried |= attempted
+            if not fresh.empty:
+                merge_game_logs(fresh, league_code, season, db_path)
+                added += int(len(fresh)) // 2
         report[league_code] = added
     return report
 
@@ -1116,7 +1138,12 @@ def scrape_all(
 
     run(todo, "Ανάγνωση")
     for round_number in range(1, retry_rounds + 1):
-        failed = [league for league in todo if not reports[league["league_code"]].get("ok")]
+        failed = [
+            league
+            for league in todo
+            if not reports[league["league_code"]].get("ok")
+            and "403" not in str(reports[league["league_code"]].get("error"))
+        ]
         if not failed:
             break
         names = ", ".join(league["league_name"] for league in failed)
@@ -1138,12 +1165,27 @@ def scrape_all(
 
 
 def _fetch_json(url: str) -> dict:
+    """GET a JSON feed, paced, and wait out HTTP 429 (too many requests) instead of failing at once."""
     request = urllib.request.Request(
         url,
         headers={"User-Agent": BROWSER_HEADERS["User-Agent"], "Accept": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=40) as response:
-        return json.load(response)
+    for attempt in range(6):
+        _pace("euro-api", EURO_API_INTERVAL)
+        try:
+            with urllib.request.urlopen(request, timeout=40) as response:
+                return json.load(response)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 or attempt == 5:
+                raise
+            try:
+                pause = float(exc.headers.get("Retry-After", ""))
+            except (TypeError, ValueError):
+                pause = 10.0 * (attempt + 1)
+            pause = min(max(pause, 5.0), 90.0)
+            logger.info("Euroleague API rate limit, waiting %.0fs", pause)
+            time.sleep(pause)
+    raise RuntimeError("unreachable")
 
 
 def _game_row(
@@ -1188,8 +1230,9 @@ def collect_euro_game_logs(
     season_code: str,
     league_code: str,
     season: str,
-    workers: int = 4,
+    workers: int = 1,
     skip_codes: set[int] | None = None,
+    max_games: int | None = None,
 ) -> pd.DataFrame:
     """Per-game team lines for one Euroleague or Eurocup season, in round order.
 
@@ -1202,11 +1245,13 @@ def collect_euro_game_logs(
     if skip_codes:
         games = [game for game in games if game.get("gameCode") not in skip_codes]
     games.sort(key=lambda game: (game.get("round") or 0, game.get("utcDate") or "", game.get("gameCode") or 0))
+    if max_games is not None:
+        games = games[:max_games]
+    attempted = [game.get("gameCode") for game in games]
 
     def one_game(game: dict) -> list[dict]:
         stats = None
-        for attempt in range(5):
-            time.sleep(0.15 * (attempt + 1))
+        for attempt in range(3):
             try:
                 stats = _fetch_json(
                     EUROLEAGUE_GAME_STATS_URL.format(
@@ -1218,7 +1263,7 @@ def collect_euro_game_logs(
                 break
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Game %s failed (%s): %s", game.get("gameCode"), attempt + 1, exc)
-                time.sleep(0.8 * (attempt + 1))
+                time.sleep(2.0 * (attempt + 1))
         if not stats:
             return []
         prepared = []
@@ -1259,7 +1304,9 @@ def collect_euro_game_logs(
     for team_rows in buckets.values():
         for index, row in enumerate(team_rows, start=1):
             indexed.append({**row, "game_index": index})
-    return pd.DataFrame(indexed)
+    frame = pd.DataFrame(indexed)
+    frame.attrs["attempted"] = attempted
+    return frame
 
 
 if __name__ == "__main__":

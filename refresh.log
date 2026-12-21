@@ -1,0 +1,26 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261221074420
+Username: CHRISTOS_BELLOS\xrist
+RunAs User: CHRISTOS_BELLOS\xrist
+Configuration Name: 
+Machine: CHRISTOS_BELLOS (Microsoft Windows NT 10.0.26300.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\refresh.ps1 -Only euroleague,eurocup,greek_a1
+Process ID: 5104
+PSVersion: 5.1.26100.10248
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
+BuildVersion: 10.0.26100.10248
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+
+
+Local files updated: data\basketball.db and stats-data.json
+To publish, run the task 'Stats: refresh + publish site' or commit and push in VS Code.
+**********************
+Windows PowerShell transcript end
+End time: 20261221074850
+**********************
