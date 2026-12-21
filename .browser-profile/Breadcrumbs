@@ -1,82 +1,61 @@
-0:00:17 Tab11 FinishNav97
-0:00:17 Tab11 PageLoad
-0:00:17 Tab11 StartNav98 #typed
-0:00:17 Tab11 FinishNav98
-0:00:17 Tab11 StartNav99 #renderer-script #auto_subframe
-0:00:17 Tab11 FinishNav99
-0:00:17 Tab11 PageLoad
-0:00:18 Tab11 StartNav100 #renderer-script #auto_subframe
-0:00:18 Tab11 FinishNav100
-0:00:18 Tab11 PageLoad
-0:00:18 Tab11 StartNav101 #renderer-script #auto_subframe
-0:00:18 Tab11 FinishNav101
-0:00:18 Tab11 PageLoad
-0:00:18 Tab11 StartNav102 #renderer-script #auto_subframe
-0:00:18 Tab11 FinishNav102
-0:00:18 Tab11 PageLoad
-0:00:18 Tab11 StartNav103 #renderer-script #auto_subframe
-0:00:18 Tab11 FinishNav103
-0:00:18 Tab11 PageLoad
-0:00:18 Tab11 StartNav104 #renderer-script #auto_subframe
-0:00:18 Tab11 FinishNav104
-0:00:18 Tab11 PageLoad
-0:00:18 Tab11 StartNav105 #renderer-script #auto_subframe
-0:00:18 Tab11 FinishNav105
-0:00:18 Tab11 PageLoad
-0:00:18 Tab11 StartNav106 #renderer-script #auto_subframe
-0:00:18 Tab11 FinishNav106
-0:00:18 Tab11 PageLoad
-0:00:18 Tab11 StartNav107 #renderer-user #auto_subframe
-0:00:18 Browser1 Close Tab11 at 1
-0:00:19 Tab12 StartNav108 #auto_toplevel
-0:00:19 Browser1 Insert active Tab12 at 1
-0:00:19 Tab12 FinishNav108
-0:00:19 Tab12 PageLoad
-0:00:19 Tab12 StartNav109 #typed
-0:00:19 Tab12 FinishNav109
-0:00:20 Tab12 StartNav110 #renderer-script #auto_subframe
-0:00:20 Tab12 FinishNav110
-0:00:20 Tab12 PageLoad
-0:00:20 Tab12 StartNav111 #renderer-script #auto_subframe
-0:00:20 Tab12 FinishNav111
-0:00:20 Tab12 PageLoad
-0:00:20 Tab12 StartNav112 #renderer-script #auto_subframe
-0:00:20 Tab12 FinishNav112
-0:00:20 Tab12 PageLoad
-0:00:20 Tab12 StartNav113 #renderer-script #auto_subframe
-0:00:20 Tab12 FinishNav113
-0:00:20 Tab12 PageLoad
-0:00:20 Browser1 Close Tab12 at 1
-0:00:21 Tab13 StartNav114 #auto_toplevel
-0:00:21 Browser1 Insert active Tab13 at 1
-0:00:21 Tab13 FinishNav114
-0:00:21 Tab13 PageLoad
-0:00:21 Tab13 StartNav115 #typed
-0:00:21 Tab13 FinishNav115
-0:00:21 Tab13 StartNav116 #renderer-script #auto_subframe
-0:00:21 Tab13 FinishNav116
-0:00:21 Tab13 PageLoad
-0:00:21 Tab13 StartNav117 #renderer-script #auto_subframe
-0:00:21 Tab13 FinishNav117
-0:00:21 Tab13 PageLoad
-0:00:22 Tab13 StartNav118 #renderer-script #auto_subframe
-0:00:22 Tab13 FinishNav118
-0:00:22 Tab13 PageLoad
-0:00:22 Tab13 StartNav119 #renderer-script #auto_subframe
-0:00:22 Tab13 FinishNav119
-0:00:22 Tab13 PageLoad
-0:00:22 Tab13 StartNav120 #renderer-script #auto_subframe
-0:00:22 Tab13 FinishNav120
-0:00:22 Tab13 PageLoad
-0:00:22 Tab13 StartNav121 #renderer-script #auto_subframe
-0:00:22 Tab13 FinishNav121
-0:00:22 Tab13 PageLoad
-0:00:22 Tab13 StartNav122 #renderer-script #auto_subframe
-0:00:22 Tab13 FinishNav122
-0:00:22 Tab13 PageLoad
-0:00:22 Tab13 StartNav123 #renderer-script #auto_subframe
-0:00:22 Tab13 FinishNav123
-0:00:22 Tab13 PageLoad
-0:00:22 Tab13 StartNav124 #renderer-user #auto_subframe
-0:00:22 Browser1 Close Tab13 at 1
-0:00:30 Tab1 RemoveInfobar43
+0:00:04 Tab5 FinishNav37
+0:00:04 Tab5 PageLoad
+0:00:04 Tab5 StartNav38 #typed
+0:00:04 Tab5 FinishNav38
+0:00:04 Tab5 StartNav39 #renderer-script #auto_subframe
+0:00:04 Tab5 FinishNav39
+0:00:04 Tab5 PageLoad
+0:00:05 Tab5 StartNav40 #renderer-script #auto_subframe
+0:00:05 Tab5 FinishNav40
+0:00:05 Tab5 PageLoad
+0:00:05 Tab5 StartNav41 #renderer-script #auto_subframe
+0:00:05 Tab5 FinishNav41
+0:00:05 Tab5 PageLoad
+0:00:05 Tab5 StartNav42 #renderer-script #auto_subframe
+0:00:05 Tab5 FinishNav42
+0:00:05 Tab5 PageLoad
+0:00:05 Tab5 StartNav43 #renderer-script #auto_subframe
+0:00:05 Tab5 FinishNav43
+0:00:05 Tab5 PageLoad
+0:00:05 Tab5 StartNav44 #renderer-script #auto_subframe
+0:00:05 Tab5 FinishNav44
+0:00:05 Tab5 PageLoad
+0:00:05 Tab5 StartNav45 #renderer-script #auto_subframe
+0:00:05 Tab5 FinishNav45
+0:00:05 Tab5 PageLoad
+0:00:05 Tab5 StartNav46 #renderer-script #auto_subframe
+0:00:05 Tab5 FinishNav46
+0:00:05 Tab5 PageLoad
+0:00:05 Tab5 StartNav47 #renderer-user #auto_subframe
+0:00:05 Browser1 Close Tab5 at 1
+0:00:05 Tab6 StartNav48 #auto_toplevel
+0:00:05 Browser1 Insert active Tab6 at 1
+0:00:05 Tab6 FinishNav48
+0:00:05 Tab6 PageLoad
+0:00:05 Tab6 StartNav49 #typed
+0:00:06 Tab6 FinishNav49
+0:00:06 Tab6 StartNav50 #renderer-script #auto_subframe
+0:00:06 Tab6 FinishNav50
+0:00:06 Tab6 PageLoad
+0:00:06 Tab6 StartNav51 #renderer-script #auto_subframe
+0:00:06 Tab6 FinishNav51
+0:00:06 Tab6 PageLoad
+0:00:06 Tab6 StartNav52 #renderer-script #auto_subframe
+0:00:06 Tab6 FinishNav52
+0:00:06 Tab6 PageLoad
+0:00:06 Tab6 StartNav53 #renderer-script #auto_subframe
+0:00:06 Tab6 FinishNav53
+0:00:06 Tab6 PageLoad
+0:00:06 Tab6 StartNav54 #renderer-script #auto_subframe
+0:00:06 Tab6 FinishNav54
+0:00:06 Tab6 PageLoad
+0:00:06 Tab6 StartNav55 #renderer-script #auto_subframe
+0:00:06 Tab6 FinishNav55
+0:00:06 Tab6 PageLoad
+0:00:06 Tab6 StartNav56 #renderer-script #auto_subframe
+0:00:06 Tab6 FinishNav56
+0:00:06 Tab6 PageLoad
+0:00:06 Tab6 StartNav57 #renderer-script #auto_subframe
+0:00:06 Tab6 FinishNav57
+0:00:06 Tab6 PageLoad
+0:00:06 Tab6 StartNav58 #renderer-user #auto_subframe

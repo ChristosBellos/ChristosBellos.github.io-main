@@ -1,36 +1,14 @@
-2026/12/21-10:48:47.724 b3c Reusing MANIFEST C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\.browser-profile\Default\IndexedDB\https_basketball.realgm.com_0.indexeddb.leveldb/MANIFEST-000001
-2026/12/21-10:48:47.724 b3c Recovering log #9
-2026/12/21-10:48:47.724 b3c Reusing old log C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\.browser-profile\Default\IndexedDB\https_basketball.realgm.com_0.indexeddb.leveldb/000009.log 
-2026/12/21-10:48:47.724 b3c Delete type=2 #8
-2026/12/21-10:48:47.814 15f0 Level-0 table #14: started
-2026/12/21-10:48:47.816 15f0 Level-0 table #14: 1054 bytes OK
-2026/12/21-10:48:47.818 15f0 Delete type=0 #9
-2026/12/21-10:48:47.819 b3c Manual compaction at level-0 from '\x00\x04\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00\x05\x00\x00\x00' @ 0 : 0; will stop at '\x00\x04\x00\x00\xc8\x06\x00v\x00i\x00s\x00i\x00t\x00s' @ 212 : 1
-2026/12/21-10:48:47.819 b3c Compacting 1@0 + 1@1 files
-2026/12/21-10:48:47.822 b3c Generated table #15@0: 37 keys, 690 bytes
-2026/12/21-10:48:47.822 b3c Compacted 1@0 + 1@1 files => 690 bytes
-2026/12/21-10:48:47.824 b3c compacted to: files[ 0 1 1 0 0 0 0 ]
-2026/12/21-10:48:47.824 b3c Delete type=2 #14
-2026/12/21-10:48:47.825 b3c Manual compaction at level-0 from '\x00\x04\x00\x00\xc8\x06\x00v\x00i\x00s\x00i\x00t\x00s' @ 212 : 1 .. '\x00\x05\x00\x00\x00' @ 0 : 0; will stop at (end)
-2026/12/21-10:50:17.593 15f0 Level-0 table #17: started
-2026/12/21-10:50:17.597 15f0 Level-0 table #17: 1052 bytes OK
-2026/12/21-10:50:17.600 15f0 Delete type=2 #11
-2026/12/21-10:50:17.600 15f0 Delete type=0 #13
-2026/12/21-10:50:17.601 15f0 Manual compaction at level-0 from '\x00\x05\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00\x06\x00\x00\x00' @ 0 : 0; will stop at '\x00\x05\x00\x00\xc8\x06\x00v\x00i\x00s\x00i\x00t\x00s' @ 276 : 1
-2026/12/21-10:50:17.601 15f0 Compacting 1@0 + 1@1 files
-2026/12/21-10:50:17.606 15f0 Generated table #18@0: 37 keys, 695 bytes
-2026/12/21-10:50:17.606 15f0 Compacted 1@0 + 1@1 files => 695 bytes
-2026/12/21-10:50:17.607 15f0 compacted to: files[ 0 1 1 0 0 0 0 ]
-2026/12/21-10:50:17.608 15f0 Delete type=2 #17
-2026/12/21-10:50:17.608 b3c Manual compaction at level-0 from '\x00\x05\x00\x00\xc8\x06\x00v\x00i\x00s\x00i\x00t\x00s' @ 276 : 1 .. '\x00\x06\x00\x00\x00' @ 0 : 0; will stop at (end)
-2026/12/21-10:50:20.479 15f0 Level-0 table #20: started
-2026/12/21-10:50:20.522 15f0 Level-0 table #20: 1038 bytes OK
-2026/12/21-10:50:20.524 15f0 Delete type=2 #15
-2026/12/21-10:50:20.525 15f0 Delete type=0 #16
-2026/12/21-10:50:20.526 6b98 Manual compaction at level-0 from '\x00\x06\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00\x07\x00\x00\x00' @ 0 : 0; will stop at '\x00\x06\x00\x00\xc8\x06\x00v\x00i\x00s\x00i\x00t\x00s' @ 338 : 1
-2026/12/21-10:50:20.526 6b98 Compacting 1@0 + 1@1 files
-2026/12/21-10:50:20.529 6b98 Generated table #21@0: 53 keys, 839 bytes
-2026/12/21-10:50:20.529 6b98 Compacted 1@0 + 1@1 files => 839 bytes
-2026/12/21-10:50:20.531 6b98 compacted to: files[ 0 1 1 0 0 0 0 ]
-2026/12/21-10:50:20.531 6b98 Delete type=2 #20
-2026/12/21-10:50:20.532 6b98 Manual compaction at level-0 from '\x00\x06\x00\x00\xc8\x06\x00v\x00i\x00s\x00i\x00t\x00s' @ 338 : 1 .. '\x00\x07\x00\x00\x00' @ 0 : 0; will stop at (end)
+2026/12/21-13:32:28.332 23cc Reusing MANIFEST C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\.browser-profile\Default\IndexedDB\https_basketball.realgm.com_0.indexeddb.leveldb/MANIFEST-000001
+2026/12/21-13:32:28.333 23cc Recovering log #23
+2026/12/21-13:32:28.333 23cc Reusing old log C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\.browser-profile\Default\IndexedDB\https_basketball.realgm.com_0.indexeddb.leveldb/000023.log 
+2026/12/21-13:32:28.333 23cc Delete type=2 #21
+2026/12/21-13:32:28.631 51fc Level-0 table #28: started
+2026/12/21-13:32:28.633 51fc Level-0 table #28: 1059 bytes OK
+2026/12/21-13:32:28.635 51fc Delete type=0 #23
+2026/12/21-13:32:28.636 1e6c Manual compaction at level-0 from '\x00\x08\x00\x00\x00' @ 72057594037927935 : 1 .. '\x00\x09\x00\x00\x00' @ 0 : 0; will stop at '\x00\x08\x00\x00\xc8\x06\x00v\x00i\x00s\x00i\x00t\x00s' @ 468 : 1
+2026/12/21-13:32:28.636 1e6c Compacting 1@0 + 1@1 files
+2026/12/21-13:32:28.640 1e6c Generated table #29@0: 55 keys, 856 bytes
+2026/12/21-13:32:28.640 1e6c Compacted 1@0 + 1@1 files => 856 bytes
+2026/12/21-13:32:28.641 1e6c compacted to: files[ 0 1 1 0 0 0 0 ]
+2026/12/21-13:32:28.642 1e6c Delete type=2 #28
+2026/12/21-13:32:28.643 1e6c Manual compaction at level-0 from '\x00\x08\x00\x00\xc8\x06\x00v\x00i\x00s\x00i\x00t\x00s' @ 468 : 1 .. '\x00\x09\x00\x00\x00' @ 0 : 0; will stop at (end)
