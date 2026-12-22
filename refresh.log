@@ -1,12 +1,12 @@
 ﻿**********************
 Windows PowerShell transcript start
-Start time: 20261222210903
+Start time: 20261222233004
 Username: CHRISTOS_BELLOS\xrist
 RunAs User: CHRISTOS_BELLOS\xrist
 Configuration Name: 
 Machine: CHRISTOS_BELLOS (Microsoft Windows NT 10.0.26300.0)
 Host Application: powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\refresh.ps1 -Publish
-Process ID: 22464
+Process ID: 5328
 PSVersion: 5.1.26100.10248
 PSEdition: Desktop
 PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
@@ -41,9 +41,9 @@ FAIL  Estonian-Latvian Basketball League: Η σελίδα απάντησε χω�
 Πρόγραμμα αγώνων: 9 ημέρες διαβάστηκαν, 0 εγχώριοι αγώνες, 3 ημέρες απέτυχαν (θα ξαναδοκιμαστούν)
 ΠΡΟΣΟΧΗ: το πρόγραμμα σταμάτησε νωρίς μετά από συνεχόμενες αποτυχίες· απομένουν 6 ημέρες. Η RealGM μπλοκάρει; Δες REALGM
 _BROWSER=1.
-Αντίπαλοι που αποθηκεύτηκαν (Ευρώπη και εγχώρια): 3370
-Νέοι αγώνες στο αρχείο αγώνων: {'euroleague': 1, 'eurocup': 3}
-Γραμμές με ratings: 516, με πόντους αντιπάλου: 84 (Ευρώπη) + 121 (εγχώρια)
+Αντίπαλοι που αποθηκεύτηκαν (Ευρώπη και εγχώρια): 3378
+Νέοι αγώνες στο αρχείο αγώνων: {'euroleague': 4, 'eurocup': 4}
+Γραμμές με ratings: 516, με πόντους αντιπάλου: 70 (Ευρώπη) + 121 (εγχώρια)
 Το site ενημερώθηκε: stats-data.json
 
 Some competitions could not be read. Their stored numbers were kept; see the FAIL lines above.
@@ -54,5 +54,5 @@ Some competitions could not be read. Their stored numbers were kept; see the FAI
 Published to origin.
 **********************
 Windows PowerShell transcript end
-End time: 20261222215319
+End time: 20261223001236
 **********************
