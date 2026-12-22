@@ -8,8 +8,6 @@ const I18N = {
     unavailable: "Μη διαθέσιμων στατιστικών",
     domesticPending: "Τα στατιστικά της εγχώριας λίγκας δεν είναι ακόμη διαθέσιμα.",
     opponentsSummary: "Ομάδες που έχει αντιμετωπίσει",
-    opponentsEurope: "Ευρώπη",
-    opponentsDomestic: "Πρωτάθλημα",
     hint: "Επιλέξτε ομάδα για να προβάλλετε την κάρτα με τους μέσους όρους και τα γραφήματα.",
     cross: "Ομάδες με Ευρώπη και πρωτάθλημα τη σεζόν 2025-26",
     previous: "Εμφάνιση στατιστικών αντίστοιχης αγωνιστικής 2025-26",
@@ -25,9 +23,11 @@ const I18N = {
     previousNote: "Μέσοι όροι μόνο από τους πρώτους αγώνες της περσινής σεζόν, όσους έχει δώσει η ομάδα φέτος σε κάθε διοργάνωση. Δεν προστίθενται στον μέσο όρο του 2026-27.",
     missingLogs: (names) => `Χωρίς αρχείο αγώνα-αγώνα για: ${names}.`,
     ratingGap: "Το αμυντικό και το καθαρό rating εμφανίζονται όπου υπάρχουν πόντοι αντιπάλου.",
-    insightSame: "Η παραγωγή πόντων στην Ευρώπη και στο πρωτάθλημα είναι σχεδόν ίδια.",
-    insightDomestic: (diff) => `Στο πρωτάθλημα σκοράρει ${diff} πόντους περισσότερους ανά αγώνα από ό,τι στην Ευρώπη.`,
-    insightEurope: (diff) => `Στην Ευρώπη σκοράρει ${diff} πόντους περισσότερους ανά αγώνα από ό,τι στο πρωτάθλημα.`,
+    compareHint: "Επιλέξτε ένα στατιστικό από τον πίνακα για να δείτε πώς συγκρίνεται η Ευρώπη με το εγχώριο πρωτάθλημα. Επιλέξτε το ξανά για να κρυφτεί η σύγκριση.",
+    insightHigher: (label, europe, domestic) => `Το στατιστικό «${label}» στην Ευρώπη είναι μεγαλύτερο (${europe}) από το αντίστοιχο στο εγχώριο πρωτάθλημα (${domestic}).`,
+    insightLower: (label, europe, domestic) => `Το στατιστικό «${label}» στην Ευρώπη είναι μικρότερο (${europe}) από το αντίστοιχο στο εγχώριο πρωτάθλημα (${domestic}).`,
+    insightSame: (label, value) => `Το στατιστικό «${label}» είναι ίδιο στην Ευρώπη και στο εγχώριο πρωτάθλημα (${value}).`,
+    insightMissing: (label) => `Δεν είναι δυνατή η σύγκριση του στατιστικού «${label}»: λείπουν στοιχεία για την Ευρώπη ή για το εγχώριο πρωτάθλημα.`,
     weight: (parts) => `Ο συνολικός μέσος όρος σταθμίζεται με τους αγώνες: ${parts.join(", ")}.`,
     weightTotal: (games) => `${games} αγώνες συνολικά`,
     weightEurope: (games) => `${games} στην Ευρώπη`,
@@ -61,8 +61,6 @@ const I18N = {
     unavailable: "No statistics available",
     domesticPending: "Domestic league statistics are not available yet.",
     opponentsSummary: "Teams played so far",
-    opponentsEurope: "Europe",
-    opponentsDomestic: "Domestic",
     hint: "Pick a team to see the averages and the charts.",
     cross: "Teams with Europe and a domestic league in 2025-26",
     previous: "Show 2025-26 stats through the same round",
@@ -78,9 +76,11 @@ const I18N = {
     previousNote: "Averages only from the first games of last season, as many as the team has played this year in each competition. They are not added to the 2026-27 average.",
     missingLogs: (names) => `No game-by-game log for: ${names}.`,
     ratingGap: "Defensive and net rating appear where opponent points are available.",
-    insightSame: "Scoring in Europe and in the domestic league is almost the same.",
-    insightDomestic: (diff) => `The domestic league scores ${diff} more points per game than Europe.`,
-    insightEurope: (diff) => `Europe scores ${diff} more points per game than the domestic league.`,
+    compareHint: "Select a statistic in the table to see how Europe compares with the domestic league. Select it again to hide the comparison.",
+    insightHigher: (label, europe, domestic) => `The “${label}” statistic in Europe is higher (${europe}) than in the domestic league (${domestic}).`,
+    insightLower: (label, europe, domestic) => `The “${label}” statistic in Europe is lower (${europe}) than in the domestic league (${domestic}).`,
+    insightSame: (label, value) => `The “${label}” statistic is the same in Europe and in the domestic league (${value}).`,
+    insightMissing: (label) => `The “${label}” statistic cannot be compared: data is missing for Europe or for the domestic league.`,
     weight: (parts) => `The combined average is weighted by games: ${parts.join(", ")}.`,
     weightTotal: (games) => `${games} games overall`,
     weightEurope: (games) => `${games} in Europe`,
@@ -311,13 +311,17 @@ function viewKeys(scopes) {
   return keys;
 }
 
-function scopeComparison(scopes, domesticPending) {
+const COMPARE_FIELDS = [
+  "gp", "ppg", "rpg", "apg", "spg", "bpg", "tov", "pf", "orb", "drb",
+  "fg_pct", "tp_pct", "ft_pct", "possessions", "off_rtg", "def_rtg", "net_rtg", "efg_pct", "ts_pct",
+];
+
+// onToggle(field, selected) is called when the user selects or deselects a statistic row.
+function scopeComparison(scopes, domesticPending, onToggle) {
   const strings = copy();
   const keys = viewKeys(scopes);
-  const fields = [
-    "gp", "ppg", "rpg", "apg", "spg", "bpg", "tov", "pf", "orb", "drb",
-    "fg_pct", "tp_pct", "ft_pct", "possessions", "off_rtg", "def_rtg", "net_rtg", "efg_pct", "ts_pct",
-  ];
+  const fields = COMPARE_FIELDS;
+  const selectable = Boolean(onToggle && scopes.europe && scopes.domestic);
   const table = document.createElement("table");
   const head = document.createElement("tr");
   head.append(document.createElement("th"));
@@ -331,7 +335,23 @@ function scopeComparison(scopes, domesticPending) {
   fields.forEach((field) => {
     const line = document.createElement("tr");
     const label = document.createElement("th");
-    label.textContent = statLabel(field);
+    if (selectable) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "stat-toggle";
+      button.textContent = statLabel(field);
+      button.setAttribute("aria-pressed", "false");
+      label.append(button);
+      line.classList.add("selectable");
+      line.addEventListener("click", () => {
+        const on = !line.classList.contains("selected");
+        line.classList.toggle("selected", on);
+        button.setAttribute("aria-pressed", on ? "true" : "false");
+        onToggle(field, on);
+      });
+    } else {
+      label.textContent = statLabel(field);
+    }
     line.append(label);
     keys.forEach((key) => {
       const cell = document.createElement("td");
@@ -437,15 +457,19 @@ function comparisonProfile(team, limits, data) {
   };
 }
 
-function scoringInsight(scopes) {
-  const europe = scopes.europe;
-  const domestic = scopes.domestic;
+function statInsight(field, scopes) {
   const strings = copy();
-  if (!europe || !domestic || europe.ppg == null || domestic.ppg == null) return null;
-  const diff = Number(domestic.ppg) - Number(europe.ppg);
-  if (Math.abs(diff) < 0.15) return strings.insightSame;
-  if (diff > 0) return strings.insightDomestic(diff.toFixed(1));
-  return strings.insightEurope(Math.abs(diff).toFixed(1));
+  const label = statLabel(field);
+  const europe = scopes.europe ? scopes.europe[field] : null;
+  const domestic = scopes.domestic ? scopes.domestic[field] : null;
+  if (europe == null || domestic == null || Number.isNaN(Number(europe)) || Number.isNaN(Number(domestic))) {
+    return strings.insightMissing(label);
+  }
+  const shownEurope = fmt(field, europe);
+  const shownDomestic = fmt(field, domestic);
+  if (shownEurope === shownDomestic) return strings.insightSame(label, shownEurope);
+  if (Number(europe) > Number(domestic)) return strings.insightHigher(label, shownEurope, shownDomestic);
+  return strings.insightLower(label, shownEurope, shownDomestic);
 }
 
 function weightSentence(scopes) {
@@ -545,48 +569,17 @@ function el(tag, className, text) {
   return node;
 }
 
-function teamPageLink(name, data) {
-  const known = data.teams.some((team) => team.name === name);
-  if (!known) return document.createTextNode(name);
-  const params = new URLSearchParams();
-  params.set("team", name);
-  params.set("lang", lang);
-  const link = document.createElement("a");
-  link.href = `stats.html?${params.toString()}`;
-  link.textContent = name;
-  return link;
-}
-
-function opponentGroup(title, names, emptyText, data) {
-  const section = document.createElement("section");
-  section.append(el("h4", "", title));
-  if (!names.length) {
-    section.append(el("p", "caption", emptyText));
-    return section;
-  }
-  const list = document.createElement("ol");
-  names.forEach((name) => {
-    const item = document.createElement("li");
-    item.append(teamPageLink(name, data));
-    list.append(item);
-  });
-  section.append(list);
-  return section;
-}
-
-function renderOpponents(opponents, profile, data) {
-  const strings = copy();
+function renderOpponents(opponents, profile) {
+  const played = (opponents && opponents.europe) || [];
+  if (!profile.scopes.europe || !played.length) return null;
   const details = document.createElement("details");
   details.className = "opponents";
   const summary = document.createElement("summary");
-  summary.textContent = strings.opponentsSummary;
+  summary.textContent = copy().opponentsSummary;
   details.append(summary);
-  const groups = el("div", "opponent-groups");
-  const played = opponents || { europe: [], domestic: [] };
-  groups.append(opponentGroup(strings.opponentsEurope, played.europe || [], strings.unavailable, data));
-  const domesticEmpty = profile.domestic_pending ? strings.domesticPending : strings.unavailable;
-  groups.append(opponentGroup(strings.opponentsDomestic, played.domestic || [], domesticEmpty, data));
-  details.append(groups);
+  const list = document.createElement("ol");
+  played.forEach((name) => list.append(el("li", "", name)));
+  details.append(list);
   return details;
 }
 
@@ -605,11 +598,23 @@ function renderProfile(mount, profile, data, showTitle, opponents) {
   });
   mount.append(pills);
   mount.append(el("p", "subtle", strings.seasonLine(profile.competitions[0].season, formatWhen(profile.updated_at))));
-  const insight = scoringInsight(profile.scopes);
-  if (insight) mount.append(el("div", "insight", insight));
+  // One orange banner per statistic the user has selected in the table; none at the start.
+  const insights = el("div", "insights");
+  insights.setAttribute("aria-live", "polite");
+  mount.append(insights);
+  const chosen = new Set();
+  const onToggle = (field, on) => {
+    if (on) chosen.add(field);
+    else chosen.delete(field);
+    insights.replaceChildren(
+      ...COMPARE_FIELDS.filter((key) => chosen.has(key)).map((key) => el("div", "insight", statInsight(key, profile.scopes))),
+    );
+  };
   mount.append(el("p", "caption", weightSentence(profile.scopes)));
-  mount.append(scopeComparison(profile.scopes, profile.domestic_pending));
-  if (opponents) mount.append(renderOpponents(opponents, profile, data));
+  if (profile.scopes.europe && profile.scopes.domestic) mount.append(el("p", "caption", strings.compareHint));
+  mount.append(scopeComparison(profile.scopes, profile.domestic_pending, onToggle));
+  const opponentBox = opponents ? renderOpponents(opponents, profile) : null;
+  if (opponentBox) mount.append(opponentBox);
   if (profile.domestic_pending && !profile.scopes.domestic) {
     mount.append(el("p", "caption", strings.domesticPending));
   }
