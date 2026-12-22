@@ -1,24 +1,22 @@
 const I18N = {
   el: {
     title: "Στατιστικά ομάδων",
-    kicker: "EuroLeague · EuroCup · Champions League · εγχώρια",
-    intro: "Η σελίδα δείχνει τη σεζόν 2026-27 σε τρεις όψεις: συμψηφισμένα, μόνο την ευρωπαϊκή διοργάνωση και μόνο το εγχώριο πρωτάθλημα. Ο ενιαίος μέσος σταθμίζεται μόνο μέσα σε αυτή τη σεζόν. Η περσινή αντίστοιχη αγωνιστική μένει χωριστή επιλογή.",
+    kicker: "EuroLeague · EuroCup · Basketball Champions League · Εγχώρια Πρωταθλήματα",
     back: "Πίσω στο site",
     search: "Αναζήτηση ομάδας",
-    placeholder: "π.χ. Ολυμπιακός, Real Madrid, Partizan",
+    placeholder: "π.χ. Ολυμπιακός, Παναθηναϊκός, Άρης",
     unavailable: "Μη διαθέσιμων στατιστικών",
     domesticPending: "Τα στατιστικά της εγχώριας λίγκας δεν είναι ακόμη διαθέσιμα.",
     opponentsSummary: "Ομάδες που έχει αντιμετωπίσει",
     opponentsEurope: "Ευρώπη",
     opponentsDomestic: "Πρωτάθλημα",
-    hint: "Διάλεξε ομάδα για να δεις την κάρτα με τους μέσους όρους και τα γραφήματα.",
+    hint: "Επιλέξτε ομάδα για να προβάλλετε την κάρτα με τους μέσους όρους και τα γραφήματα.",
     cross: "Ομάδες με Ευρώπη και πρωτάθλημα τη σεζόν 2025-26",
     previous: "Εμφάνιση στατιστικών αντίστοιχης αγωνιστικής 2025-26",
     loadError: "Τα στατιστικά δεν φορτώθηκαν. Άνοιξε τη σελίδα από το site, όχι ως μεμονωμένο αρχείο.",
     notYet: "ακόμη",
     advanced: "Προηγμένα",
     byCompetition: "Ανα διοργάνωση",
-    views: "Τρεις όψεις",
     gamesShort: "αγ.",
     sameRound: (season) => `Σεζόν ${season} · αντίστοιχη αγωνιστική`,
     seasonHeading: (season) => `Σεζόν ${season}`,
@@ -30,7 +28,7 @@ const I18N = {
     insightSame: "Η παραγωγή πόντων στην Ευρώπη και στο πρωτάθλημα είναι σχεδόν ίδια.",
     insightDomestic: (diff) => `Στο πρωτάθλημα σκοράρει ${diff} πόντους περισσότερους ανά αγώνα από ό,τι στην Ευρώπη.`,
     insightEurope: (diff) => `Στην Ευρώπη σκοράρει ${diff} πόντους περισσότερους ανά αγώνα από ό,τι στο πρωτάθλημα.`,
-    weight: (parts) => `Ο ενιαίος μέσος σταθμίζεται με τους αγώνες: ${parts.join(", ")}.`,
+    weight: (parts) => `Ο συνολικός μέσος όρος σταθμίζεται με τους αγώνες: ${parts.join(", ")}.`,
     weightTotal: (games) => `${games} αγώνες συνολικά`,
     weightEurope: (games) => `${games} στην Ευρώπη`,
     weightRegional: (games) => `${games} στη Liga ABA`,
@@ -45,7 +43,7 @@ const I18N = {
       possessions: "Κατοχές ανά αγώνα",
     },
     columns: ["Διοργάνωση", "Κατηγορία", "Χώρα", "Αγώνες", "Πόντοι", "Ριμπάουντ", "Ασίστ", "Εντός", "Τρίποντα", "Βολές", "Κατοχές", "Επιθ. rating", "Αμυν. rating", "Καθαρό rating", "eFG%", "TS%"],
-    scopes: { combined: "Ενιαίος μέσος", europe: "Ευρώπη", domestic: "Πρωτάθλημα", regional: "Liga ABA" },
+    scopes: { combined: "Συνολικός Μέσος Όρος", europe: "Ευρώπη", domestic: "Πρωτάθλημα", regional: "Liga ABA" },
     scopeTable: { europe: "Ευρώπη", domestic: "Πρωτάθλημα", regional: "Liga ABA" },
     stats: {
       gp: "Αγώνες", ppg: "Πόντοι", rpg: "Ριμπάουντ", apg: "Ασίστ", spg: "Κλεψίματα", bpg: "Κοψίματα", tov: "Λάθη", pf: "Φάουλ",
@@ -56,11 +54,10 @@ const I18N = {
   },
   en: {
     title: "Team statistics",
-    kicker: "EuroLeague · EuroCup · Champions League · domestic",
-    intro: "The page shows the 2026-27 season in three views: combined, the European competition only, and the domestic league only. The combined average is weighted only within that season. Last year's matching round stays a separate option.",
+    kicker: "EuroLeague · EuroCup · Basketball Champions League · Domestic Leagues",
     back: "Back to the site",
     search: "Search for a team",
-    placeholder: "e.g. Olympiacos, Real Madrid, Partizan",
+    placeholder: "e.g. Olympiacos, Panathinaikos, Aris",
     unavailable: "No statistics available",
     domesticPending: "Domestic league statistics are not available yet.",
     opponentsSummary: "Teams played so far",
@@ -73,7 +70,6 @@ const I18N = {
     notYet: "not yet",
     advanced: "Advanced",
     byCompetition: "By competition",
-    views: "Three views",
     gamesShort: "GP",
     sameRound: (season) => `Season ${season} · same round`,
     seasonHeading: (season) => `Season ${season}`,
@@ -612,7 +608,6 @@ function renderProfile(mount, profile, data, showTitle, opponents) {
   const insight = scoringInsight(profile.scopes);
   if (insight) mount.append(el("div", "insight", insight));
   mount.append(el("p", "caption", weightSentence(profile.scopes)));
-  mount.append(el("h3", "section", strings.views));
   mount.append(scopeComparison(profile.scopes, profile.domestic_pending));
   if (opponents) mount.append(renderOpponents(opponents, profile, data));
   if (profile.domestic_pending && !profile.scopes.domestic) {
@@ -682,7 +677,6 @@ function boot(data) {
     document.title = strings.title;
     document.querySelector("#kicker").textContent = strings.kicker;
     document.querySelector("#page-title").textContent = strings.title;
-    document.querySelector("#intro").textContent = strings.intro;
     document.querySelector("#search-label").textContent = strings.search;
     search.placeholder = strings.placeholder;
     document.querySelector("#load-error").textContent = strings.loadError;
