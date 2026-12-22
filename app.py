@@ -357,7 +357,7 @@ def scoring_insight(scopes: dict) -> str | None:
     if not europe or not domestic or europe.get("ppg") is None or domestic.get("ppg") is None:
         return None
     diff = float(domestic["ppg"]) - float(europe["ppg"])
-    if abs(diff) < 0.15:
+    if abs(diff) < 0.20:
         return "Η παραγωγή πόντων στην Ευρώπη και στο πρωτάθλημα είναι σχεδόν ίδια."
     if diff > 0:
         return (
@@ -382,7 +382,7 @@ def weight_sentence(scopes: dict) -> str:
         block = scopes.get(key)
         if block:
             parts.append(f"{float(block['gp']):.0f} {label}")
-    return "Ο ενιαίος μέσος σταθμίζεται με τους αγώνες: " + ", ".join(parts) + "."
+    return "Ο συνολικός μέσος όρος υπολογίζεται με τους αγώνες: " + ", ".join(parts) + "."
 
 ##----------------------------------------------------------------------------
 # Questionable if it is shown in the site.
@@ -539,12 +539,12 @@ def main() -> None:
     with title_col:
         st.markdown("<div class='hero-kicker'>Ευρωπαικά & Εγχώρια Πρωταθλήματα</div>", unsafe_allow_html=True)
         st.title("Στατιστικά ομάδων")
-        st.markdown(
-            "<div class='subtle'>Η ανανέωση διαβάζει τη σεζόν 2026-27. "
-            "Ο ενιαίος μέσος σταθμίζεται μόνο μέσα σε αυτή τη σεζόν. "
-            "Η περσινή αντίστοιχη αγωνιστική μένει χωριστή επιλογή και δεν μπαίνει στον μέσο όρο.</div>",
-            unsafe_allow_html=True,
-        )
+        #st.markdown(
+        #    "<div class='subtle'>Η ανανέωση διαβάζει τη σεζόν 2026-27. "
+        #    "Ο συνολικός μέσος όρος υπολογίζεται μόνο μέσα σε αυτή τη σεζόν. "
+        #    "Η περσινή αντίστοιχη αγωνιστική μένει χωριστή επιλογή και δεν μπαίνει στον μέσο όρο.</div>",
+        #    unsafe_allow_html=True,
+        #)
     with action_col:
         st.write("")
         render_refresh()
@@ -571,7 +571,7 @@ def main() -> None:
     selected_label = st.selectbox(
         "Αναζήτηση ομάδας",
         options,
-        placeholder="π.χ. Ολυμπιακός, Real Madrid, Partizan",
+        placeholder="π.χ. Ολυμπιακός, Παναθηναϊκός, Ρεάλ Μαδρίτης",
         key="team_choice",
         **select_kwargs,
     )
@@ -595,7 +595,7 @@ def main() -> None:
         if summary["current_rows"] == 0:
             st.info(UNAVAILABLE)
         st.markdown(
-            "<div class='subtle'>Διάλεξε ομάδα για να δεις την κάρτα με τους μέσους όρους "
+            "<div class='subtle'>Επιλέξτε ομάδα για να προβάλετε την κάρτα με τους μέσους όρους "
             "και τα γραφήματα.</div>",
             unsafe_allow_html=True,
         )

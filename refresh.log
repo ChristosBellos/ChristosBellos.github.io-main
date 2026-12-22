@@ -1,12 +1,12 @@
 ﻿**********************
 Windows PowerShell transcript start
-Start time: 20261221153049
+Start time: 20261222210903
 Username: CHRISTOS_BELLOS\xrist
 RunAs User: CHRISTOS_BELLOS\xrist
 Configuration Name: 
 Machine: CHRISTOS_BELLOS (Microsoft Windows NT 10.0.26300.0)
 Host Application: powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\refresh.ps1 -Publish
-Process ID: 24252
+Process ID: 22464
 PSVersion: 5.1.26100.10248
 PSEdition: Desktop
 PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
@@ -15,45 +15,4 @@ CLRVersion: 4.0.30319.42000
 WSManStackVersion: 3.0
 PSRemotingProtocolVersion: 2.3
 SerializationVersion: 1.1.0.1
-**********************
-Installing packages ...
-
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 12:10 UTC).
-FAIL  Polish OBL: 403 Client Error: Forbidden for url: https://r.jina.ai/https://basketball.realgm.com/international/lea
-gue/21/Polish-OBL/team-stats/2027/points/Team_Totals
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 12:10 UTC).
-FAIL  Bulgarian NBL: 403 Client Error: Forbidden for url: https://r.jina.ai/https://basketball.realgm.com/international/
-league/26/Bulgarian-NBL/team-stats/2027/points/Team_Totals
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 12:10 UTC).
-FAIL  Latvian LBL: 403 Client Error: Forbidden for url: https://r.jina.ai/https://basketball.realgm.com/international/le
-ague/27/Latvian-LBL/team-stats/2027/points/Team_Totals
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 11:34 UTC).
-FAIL  Romanian Divizia A: 403 Client Error: Forbidden for url: https://r.jina.ai/https://basketball.realgm.com/internati
-onal/league/31/Romanian-Divizia-A/team-stats/2027/points/Team_Tota
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 12:10 UTC).
-FAIL  British BBL: 403 Client Error: Forbidden for url: https://r.jina.ai/https://basketball.realgm.com/international/le
-ague/69/British-BBL/team-stats/2027/points/Team_Totals
-      Διατηρήθηκαν τα παλιά νούμερα (δεν υπάρχουν αποθηκευμένα δεδομένα).
-FAIL  Estonian-Latvian Basketball League: 403 Client Error: Forbidden for url: https://r.jina.ai/https://basketball.real
-gm.com/international/league/123/Estonian-Latvian-Basketball-League/team-stats/2027
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 12:10 UTC).
-
-Γραμμές στατιστικών που αποθηκεύτηκαν: 66
-Πρόγραμμα αγώνων: 9 ημέρες διαβάστηκαν, 0 εγχώριοι αγώνες, 3 ημέρες απέτυχαν (θα ξαναδοκιμαστούν)
-ΠΡΟΣΟΧΗ: το πρόγραμμα σταμάτησε νωρίς μετά από συνεχόμενες αποτυχίες· απομένουν 6 ημέρες. Η RealGM μπλοκάρει; Δες REALGM
-_BROWSER=1.
-Αντίπαλοι που αποθηκεύτηκαν (Ευρώπη και εγχώρια): 3368
-Νέοι αγώνες στο αρχείο αγώνων: {'euroleague': 0, 'eurocup': 0}
-Γραμμές με ratings: 516, με πόντους αντιπάλου: 92 (Ευρώπη) + 121 (εγχώρια)
-Το site ενημερώθηκε: stats-data.json
-
-Some competitions could not be read. Their stored numbers were kept; see the FAIL lines above.
-
-
-
-
-Published to origin.
-**********************
-Windows PowerShell transcript end
-End time: 20261221153221
 **********************
