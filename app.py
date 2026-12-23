@@ -472,7 +472,7 @@ def render_team(profile: dict, *, show_title: bool = True) -> None:
     if insight:
         st.markdown(f"<div class='insight'>{insight}</div>", unsafe_allow_html=True)
     st.caption(weight_sentence(scopes))
-    st.subheader("Τρεις όψεις")
+    #st.subheader("Τρεις όψεις")
     st.dataframe(
         scope_overview(scopes, domestic_pending=bool(profile.get("domestic_pending"))),
         width="stretch",
@@ -481,7 +481,7 @@ def render_team(profile: dict, *, show_title: bool = True) -> None:
     if profile.get("domestic_pending"):
         st.caption(DOMESTIC_PENDING)
     if combined.get("off_rtg") is not None and combined.get("def_rtg") is None:
-        st.caption("Το αμυντικό και το καθαρό rating εμφανίζονται όπου υπάρχουν πόντοι αντιπάλου.")
+        st.caption("Το defensive και το net rating εμφανίζονται όπου υπάρχουν πόντοι αντιπάλου.")
 
     left, right = st.columns(2)
     with left:
