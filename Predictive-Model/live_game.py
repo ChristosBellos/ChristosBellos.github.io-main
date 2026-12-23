@@ -1,4 +1,4 @@
-"""Play-by-play and box score of ONE Euroleague / Eurocup game, saved in its own database.
+"""Play-by-play of ONE Euroleague / Eurocup game, saved in its own database.
 
 Standalone: it does not import or touch the existing project and writes to
 ``data/live_games.db`` (a different file from ``data/basketball.db``).
@@ -8,7 +8,7 @@ Examples (run from the project folder)::
     python live_game.py list  --season 2026 --round 12          # find the game code
     python live_game.py fetch --season 2026 --game 48           # one download, saves and prints
     python live_game.py fetch --season 2026 --game 48 --watch 20   # repeat every 20 s until the game ends
-    python live_game.py show  --season 2026 --game 48           # print what is stored
+    python live_game.py show  --season 2026 --game 48           # print what is stored (--events: every event too)
     python live_game.py fetch --season 2026 --game 48 --inspect # print the raw structure (to check the feed)
 
 Use ``--competition U`` for the Eurocup (default ``E`` = Euroleague).
@@ -16,9 +16,9 @@ Use ``--competition U`` for the Eurocup (default ``E`` = Euroleague).
 Sources (public feeds, same family as the ones the project already uses):
 
 * ``https://live.euroleague.net/api/PlayByPlay?gamecode=N&seasoncode=E2026``
-* ``https://live.euroleague.net/api/Boxscore?gamecode=N&seasoncode=E2026``
 * ``https://api-live.euroleague.net/v2/competitions/E/seasons/E2026/games`` (for ``list``)
 
+The box score is not used: the statistics per period are derived from the play-by-play events.
 Every download is also kept as raw JSON in the database, so if the feed changes
 shape nothing is lost and the tables can be rebuilt from the raw copy.
 """
@@ -71,8 +71,8 @@ STAT_FIELDS = (
 )
 
 # play type code -> counters it adds to. In this feed the "A" codes (2FGA, 3FGA, FTA) are MISSED
-# attempts, so an attempt is counted by both the "M" and the "A" code. ``--check`` compares the
-# result with the official box score, so a wrong assumption shows up immediately.
+# attempts, so an attempt is counted by both the "M" and the "A" code. The points counted from
+# these codes are checked against the running score written in the play-by-play (``score_check``).
 PLAY_EFFECTS: dict[str, tuple[tuple[str, int], ...]] = {
     "2FGM": (("fgm2", 1), ("fga2", 1), ("points", 2)),
     "2FGA": (("fga2", 1),),
@@ -93,26 +93,6 @@ PLAY_EFFECTS: dict[str, tuple[tuple[str, int], ...]] = {
 }
 # Codes that mark structure rather than a statistic: seen, but not "unknown".
 STRUCTURE_CODES = {"BP", "EP", "EG", "IN", "OUT", "TOUT", "TOUT_TV", "JB", "TPOF"}
-
-# box score field name(s) -> our field
-BOX_FIELDS: dict[str, tuple[str, ...]] = {
-    "points": ("Points",),
-    "fgm2": ("FieldGoalsMade2",),
-    "fga2": ("FieldGoalsAttempted2",),
-    "fgm3": ("FieldGoalsMade3",),
-    "fga3": ("FieldGoalsAttempted3",),
-    "ftm": ("FreeThrowsMade",),
-    "fta": ("FreeThrowsAttempted",),
-    "orb": ("OffensiveRebounds",),
-    "drb": ("DefensiveRebounds",),
-    "ast": ("Assistances", "Assists"),
-    "stl": ("Steals",),
-    "tov": ("Turnovers",),
-    "blk": ("BlocksFavour",),
-    "blk_against": ("BlocksAgainst",),
-    "pf": ("FoulsCommited", "FoulsCommitted"),
-    "fouls_drawn": ("FoulsReceived",),
-}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (
@@ -147,23 +127,6 @@ CREATE TABLE IF NOT EXISTS pbp_events (
     points_b INTEGER,
     raw TEXT,
     PRIMARY KEY (season_code, game_code, idx)
-);
-CREATE TABLE IF NOT EXISTS box_players (
-    season_code TEXT NOT NULL,
-    game_code INTEGER NOT NULL,
-    team_code TEXT NOT NULL,
-    player_id TEXT NOT NULL,
-    player TEXT,
-    dorsal TEXT,
-    seconds INTEGER,
-    is_starter INTEGER,
-    plus_minus REAL,
-    valuation REAL,
-    points INTEGER, fgm2 INTEGER, fga2 INTEGER, fgm3 INTEGER, fga3 INTEGER, ftm INTEGER, fta INTEGER,
-    orb INTEGER, drb INTEGER, ast INTEGER, stl INTEGER, tov INTEGER,
-    blk INTEGER, blk_against INTEGER, pf INTEGER, fouls_drawn INTEGER,
-    raw TEXT,
-    PRIMARY KEY (season_code, game_code, team_code, player_id)
 );
 CREATE TABLE IF NOT EXISTS period_stats (
     season_code TEXT NOT NULL,
@@ -350,35 +313,6 @@ def parse_pbp(payload: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     return meta, events
 
 
-def parse_boxscore(payload: Any, code_a: str, code_b: str) -> list[dict[str, Any]]:
-    """Player lines of a Boxscore payload. The first team block is team A, the second team B."""
-    if not isinstance(payload, dict):
-        raise ValueError("box score payload is not an object")
-    blocks = get(payload, "Stats", default=None) or []
-    codes = (code_a or "A", code_b or "B")
-    players: list[dict[str, Any]] = []
-    for position, block in enumerate(blocks[:2]):
-        for raw in get(block, "PlayersStats", "Players", default=None) or []:
-            player_id = as_text(get(raw, "Player_ID", "PlayerID"))
-            if not player_id:
-                continue  # totals or team lines carry no player id
-            line: dict[str, Any] = {
-                "team_code": codes[position],
-                "player_id": player_id,
-                "player": as_text(get(raw, "Player")),
-                "dorsal": as_text(get(raw, "Dorsal")),
-                "seconds": to_seconds(get(raw, "Minutes")),
-                "is_starter": int(bool(get(raw, "IsStarter", default=0))),
-                "plus_minus": get(raw, "Plusminus", "PlusMinus"),
-                "valuation": get(raw, "Valuation"),
-                "raw": json.dumps(raw, ensure_ascii=False),
-            }
-            for field, names in BOX_FIELDS.items():
-                line[field] = as_int(get(raw, *names))
-            players.append(line)
-    return players
-
-
 # ---------------------------------------------------------------- derived statistics
 
 def derive_period_stats(
@@ -406,50 +340,27 @@ def derive_period_stats(
     return stats, scores, unknown
 
 
-def score_gap(
+def score_check(
+    stats: dict[tuple[int, str], dict[str, int]],
     scores: dict[int, tuple[int | None, int | None]],
-    players: list[dict[str, Any]],
     code_a: str,
     code_b: str,
 ) -> str | None:
-    """Warning when the last score in the play-by-play is not the score of the box score."""
-    if not scores or not players:
+    """Warning when the points counted from the events differ from the score the feed itself shows."""
+    if not scores or not code_a or not code_b:
         return None
-    last = scores[max(scores)]
-    box = {code_a: 0, code_b: 0}
-    for line in players:
-        if line["team_code"] in box:
-            box[line["team_code"]] += int(line["points"] or 0)
-    if (last[0], last[1]) == (box[code_a], box[code_b]):
+    shown = scores[max(scores)]
+    counted = {code_a: 0, code_b: 0}
+    for (_, team), values in stats.items():
+        if team in counted:
+            counted[team] += values["points"]
+    if (shown[0], shown[1]) == (counted[code_a], counted[code_b]):
         return None
     return (
-        f"The play-by-play ends at {last[0]}-{last[1]} but the box score says {box[code_a]}-{box[code_b]}: "
-        "events are missing (a period that was not read, or the game is still being played)."
+        f"Points counted from the events: {counted[code_a]}-{counted[code_b]}; "
+        f"score shown by the play-by-play: {shown[0]}-{shown[1]}. "
+        "A scoring event is missing or has a code this script does not know."
     )
-
-
-def compare_with_box(
-    stats: dict[tuple[int, str], dict[str, int]],
-    players: list[dict[str, Any]],
-) -> list[str]:
-    """Differences between the sums of the periods and the box score (empty list = they agree)."""
-    derived: dict[str, dict[str, int]] = {}
-    for (_, team), values in stats.items():
-        total = derived.setdefault(team, {field: 0 for field in STAT_FIELDS})
-        for field in STAT_FIELDS:
-            total[field] += values[field]
-    official: dict[str, dict[str, int]] = {}
-    for line in players:
-        total = official.setdefault(line["team_code"], {field: 0 for field in STAT_FIELDS})
-        for field in STAT_FIELDS:
-            total[field] += int(line[field] or 0)
-    notes: list[str] = []
-    for team, totals in official.items():
-        mine = derived.get(team, {field: 0 for field in STAT_FIELDS})
-        for field in STAT_FIELDS:
-            if mine[field] != totals[field]:
-                notes.append(f"{team} {field}: play-by-play {mine[field]} vs box score {totals[field]}")
-    return notes
 
 
 # ---------------------------------------------------------------- storage
@@ -485,7 +396,6 @@ def save_game(
     game_code: int,
     meta: dict[str, Any],
     events: list[dict[str, Any]],
-    players: list[dict[str, Any]],
     stats: dict[tuple[int, str], dict[str, int]],
     scores: dict[int, tuple[int | None, int | None]],
 ) -> None:
@@ -493,7 +403,7 @@ def save_game(
     stamp = now_utc()
     key = (season_code, game_code)
     with connection:
-        for table in ("pbp_events", "box_players", "period_stats", "period_scores"):
+        for table in ("pbp_events", "period_stats", "period_scores"):
             connection.execute(f"DELETE FROM {table} WHERE season_code = ? AND game_code = ?", key)
         connection.executemany(
             "INSERT INTO pbp_events (season_code, game_code, idx, number_of_play, period, minute, marker_time, team_code,"
@@ -505,12 +415,6 @@ def save_game(
                  e["points_a"], e["points_b"], e["raw"])
                 for e in events
             ],
-        )
-        player_columns = ("season_code", "game_code", "team_code", "player_id", "player", "dorsal", "seconds",
-                          "is_starter", "plus_minus", "valuation", *STAT_FIELDS, "raw")
-        connection.executemany(
-            f"INSERT OR REPLACE INTO box_players ({', '.join(player_columns)}) VALUES ({', '.join('?' * len(player_columns))})",
-            [(season_code, game_code, *[p[c] for c in player_columns[2:]]) for p in players],
         )
         connection.executemany(
             f"INSERT INTO period_stats (season_code, game_code, period, team_code, {', '.join(STAT_FIELDS)})"
@@ -547,35 +451,22 @@ def collect_game(
     fetcher: Callable[[str], Any] = fetch_json,
     keep_raw: bool = True,
 ) -> dict[str, Any]:
-    """Download play-by-play and box score of one game and store them. Returns a report."""
-    pbp_payload = fetcher(live_url("PlayByPlay", season_code, game_code))
-    if not pbp_payload:
+    """Download the play-by-play of one game and store it. Returns a report."""
+    payload = fetcher(live_url("PlayByPlay", season_code, game_code))
+    if not payload:
         raise RuntimeError(
             f"No play-by-play for game {game_code} of {season_code}: wrong code, or the game has not started."
         )
-    meta, events = parse_pbp(pbp_payload)
-    box_payload: Any = None
-    box_error: str | None = None
-    try:
-        box_payload = fetcher(live_url("Boxscore", season_code, game_code))
-    except Exception as exc:  # noqa: BLE001 - the play-by-play is still worth saving
-        box_error = str(exc)
-    players: list[dict[str, Any]] = []
-    if box_payload:
-        players = parse_boxscore(box_payload, meta["team_a_code"], meta["team_b_code"])
-        meta["live"] = meta["live"] or bool(get(box_payload, "Live", default=False))
+    meta, events = parse_pbp(payload)
     stats, scores, unknown = derive_period_stats(events)
-    differences = compare_with_box(stats, players) if players else []
-    score_note = score_gap(scores, players, meta["team_a_code"], meta["team_b_code"])
+    note = score_check(stats, scores, meta["team_a_code"], meta["team_b_code"])
 
     connection = connect(db_path)
     try:
-        save_game(connection, season_code, game_code, meta, events, players, stats, scores)
+        save_game(connection, season_code, game_code, meta, events, stats, scores)
         if keep_raw:
             with connection:
-                _store_raw(connection, season_code, game_code, "PlayByPlay", pbp_payload)
-                if box_payload:
-                    _store_raw(connection, season_code, game_code, "Boxscore", box_payload)
+                _store_raw(connection, season_code, game_code, "PlayByPlay", payload)
     finally:
         connection.close()
     return {
@@ -584,13 +475,10 @@ def collect_game(
         "live": meta["live"],
         "meta": meta,
         "events": len(events),
-        "players": len(players),
         "periods": sorted({period for period, _ in stats}),
         "scores": scores,
         "unknown_play_types": dict(unknown),
-        "differences": differences,
-        "box_error": box_error,
-        "score_note": score_note,
+        "score_note": note,
     }
 
 
@@ -612,7 +500,7 @@ def format_period_table(connection: sqlite3.Connection, season_code: str, game_c
         "SELECT * FROM period_stats WHERE season_code = ? AND game_code = ? ORDER BY period, team_code",
         (season_code, game_code),
     ):
-        label = "OT" + str(row["period"] - 4) if row["period"] > 4 else f"Q{row['period']}"
+        label = period_label(row["period"])
         lines.append(
             f"{label:<4}{str(names.get(row['team_code'], row['team_code']))[:23]:<24}{row['points']:>4}"
             f"{str(row['fgm2']) + '/' + str(row['fga2']):>8}{str(row['fgm3']) + '/' + str(row['fga3']):>8}"
@@ -622,35 +510,73 @@ def format_period_table(connection: sqlite3.Connection, season_code: str, game_c
     return "\n".join(lines)
 
 
-def print_report(report: dict[str, Any], db_path: Path | str | None) -> None:
+def period_label(period: int) -> str:
+    return f"OT{period - 4}" if period > 4 else f"Q{period}"
+
+
+def format_events(
+    connection: sqlite3.Connection,
+    season_code: str,
+    game_code: int,
+    after_idx: int = -1,
+) -> tuple[str, int, int]:
+    """One line per stored event after ``after_idx``: (text, number of lines, index of the last event)."""
+    rows = connection.execute(
+        "SELECT * FROM pbp_events WHERE season_code = ? AND game_code = ? AND idx > ? ORDER BY idx",
+        (season_code, game_code, after_idx),
+    ).fetchall()
+    if not rows:
+        return "", 0, after_idx
+    lines = [f"{'#':>4} {'Per':<4} {'Time':<6} {'Team':<5} {'Player':<24} {'Play':<8} {'Score':<8} Info"]
+    for row in rows:
+        score = f"{row['points_a']}-{row['points_b']}" if row["points_a"] is not None and row["points_b"] is not None else ""
+        info = " ".join(part for part in (row["play_info"], row["comment"]) if part)
+        number = row["number_of_play"] if row["number_of_play"] is not None else row["idx"]
+        lines.append(
+            f"{number:>4} {period_label(row['period']):<4} {row['marker_time'] or '':<6} {row['team_code'] or '':<5} "
+            f"{(row['player'] or '')[:23]:<24} {row['play_type'] or '':<8} {score:<8} {info}".rstrip()
+        )
+    return "\n".join(lines), len(rows), rows[-1]["idx"]
+
+
+def print_report(
+    report: dict[str, Any],
+    db_path: Path | str | None,
+    *,
+    show_events: bool = True,
+    after_idx: int = -1,
+) -> int:
+    """Print the summary and, below it, every event not shown yet. Returns the index of the last event."""
     connection = connect(db_path)
     try:
         print(format_period_table(connection, report["season_code"], report["game_code"]))
+        events_text, shown, last_idx = (
+            format_events(connection, report["season_code"], report["game_code"], after_idx)
+            if show_events else ("", 0, after_idx)
+        )
     finally:
         connection.close()
-    print(f"\nSaved: {report['events']} events, {report['players']} box score lines.")
+    print(f"\nSaved: {report['events']} play-by-play events.")
     counts = report["meta"].get("period_keys") or {}
     print("Events per period in the feed: " + (", ".join(f"{key} {count}" for key, count in counts.items()) or "none"))
     if report["meta"].get("ignored_keys"):
         print(f"WARNING: event lists with an unknown period were NOT stored: {report['meta']['ignored_keys']}")
-    if report.get("score_note"):
-        print(f"WARNING: {report['score_note']}")
-    if report["box_error"]:
-        print(f"Box score failed ({report['box_error']}); play-by-play was saved.")
     if report["unknown_play_types"]:
         print(f"Play types not counted: {report['unknown_play_types']}")
-    if report["differences"]:
-        print("Differences between the periods and the official box score:")
-        for note in report["differences"][:30]:
-            print(f"  {note}")
-        print("(team rebounds and a different meaning of a play code are the usual causes; raw JSON is stored)")
-    elif report["players"]:
-        print("Check: the periods add up to the official box score.")
+    if report["score_note"]:
+        print(f"WARNING: {report['score_note']}")
+    else:
+        print("Check: the points counted from the events match the score shown by the play-by-play.")
+    if shown:
+        label = "Events" if after_idx < 0 else "New events"
+        print(f"\n{label} ({shown}):")
+        print(events_text)
+    return last_idx
 
 
 def inspect_payloads(season_code: str, game_code: int) -> None:
-    """Print the structure of the two feeds, to compare with what this script expects."""
-    for endpoint in ("PlayByPlay", "Boxscore"):
+    """Print the structure of the play-by-play feed, to compare with what this script expects."""
+    for endpoint in ("PlayByPlay",):
         url = live_url(endpoint, season_code, game_code)
         print(f"\n=== {url}")
         payload = fetch_json(url)
@@ -719,10 +645,12 @@ def main(argv: list[str] | None = None) -> int:
     p_fetch.add_argument("--watch", type=int, default=0, metavar="SECONDS",
                          help="repeat every N seconds (at least 10) until the game is no longer live")
     p_fetch.add_argument("--no-raw", action="store_true", help="do not keep the raw JSON copies")
-    p_fetch.add_argument("--inspect", action="store_true", help="only print the structure of the two feeds")
+    p_fetch.add_argument("--no-events", action="store_true", help="do not list the events one by one (only the summary)")
+    p_fetch.add_argument("--inspect", action="store_true", help="only print the structure of the play-by-play feed")
 
     p_show = sub.add_parser("show", help="print the stored per-period statistics of a game")
     common(p_show)
+    p_show.add_argument("--events", action="store_true", help="also list every stored event")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
@@ -737,6 +665,9 @@ def main(argv: list[str] | None = None) -> int:
             connection = connect(args.db)
             try:
                 print(format_period_table(connection, season_code, args.game))
+                if args.events:
+                    print()
+                    print(format_events(connection, season_code, args.game)[0] or "No events stored.")
             finally:
                 connection.close()
             return 0
@@ -744,9 +675,10 @@ def main(argv: list[str] | None = None) -> int:
             inspect_payloads(season_code, args.game)
             return 0
         interval = max(args.watch, MIN_WATCH_SECONDS) if args.watch else 0
+        last_idx = -1  # with --watch only the events that are new since the previous download are listed
         while True:
             report = collect_game(season_code, args.game, args.db, keep_raw=not args.no_raw)
-            print_report(report, args.db)
+            last_idx = print_report(report, args.db, show_events=not args.no_events, after_idx=last_idx)
             if not interval or not report["live"]:
                 if interval:
                     print("The game is not live any more: stopping.")

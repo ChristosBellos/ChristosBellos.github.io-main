@@ -1,4 +1,4 @@
-"""Offline checks for live_game.py: sample payloads, nothing touches the network."""
+"""Offline checks for live_game.py (play-by-play only): sample payloads, nothing touches the network."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 import live_game as lg
 
 
-def ev(num, minute, team, play, player="", pid="", a=None, b=None, key="Q"):
+def ev(num, minute, team, play, player="", pid="", a=None, b=None):
     return {"NUMBEROFPLAY": num, "CODETEAM": f" {team} " if team else "", "PLAYER_ID": f" {pid} " if pid else "",
             "PLAYTYPE": f" {play} ", "PLAYER": player, "MINUTE": minute, "MARKERTIME": "09:30",
             "POINTS_A": a, "POINTS_B": b, "COMMENT": "", "PLAYINFO": ""}
@@ -37,35 +37,9 @@ PBP = {
 }
 
 
-def box_player(pid, name, **stats):
-    base = {"Player_ID": f" {pid} ", "Player": name, "Dorsal": "7", "Minutes": "22:30", "IsStarter": 1,
-            "Valuation": 5, "Plusminus": 2}
-    base.update(stats)
-    return base
-
-
-BOX = {
-    "Live": True,
-    "Stats": [
-        {"Team": "Olympiacos", "PlayersStats": [
-            box_player("P1", "VEZENKOV", Points=7, FieldGoalsMade2=2, FieldGoalsAttempted2=2, FreeThrowsMade=1,
-                       FreeThrowsAttempted=1),
-            box_player("P2", "WALKUP", Assistances=1),
-            box_player("P4", "FALL", DefensiveRebounds=1),
-            {"Player_ID": "", "Player": "Total", "Points": 7},
-        ]},
-        {"Team": "Real Madrid", "PlayersStats": [
-            box_player("P3", "CAMPAZZO", Points=3, FieldGoalsMade3=1, FieldGoalsAttempted3=2),
-            box_player("P5", "LLULL", FoulsCommited=1),
-        ]},
-    ],
-}
-
-
 def fake_fetch(url: str):
-    if "PlayByPlay" in url:
-        return PBP
-    return BOX
+    assert "Boxscore" not in url, "the box score must not be requested"
+    return PBP
 
 
 class ParseTests(unittest.TestCase):
@@ -82,12 +56,6 @@ class ParseTests(unittest.TestCase):
         self.assertEqual([e["period"] for e in events][-1], 5)
         self.assertEqual(len(events), 11)
 
-    def test_box_score_skips_total_lines_and_uses_team_order(self) -> None:
-        players = lg.parse_boxscore(BOX, "OLY", "MAD")
-        self.assertEqual(len(players), 5)
-        self.assertEqual({p["team_code"] for p in players if p["player"] == "CAMPAZZO"}, {"MAD"})
-        self.assertEqual(players[0]["seconds"], 22 * 60 + 30)
-
     def test_period_statistics(self) -> None:
         _, events = lg.parse_pbp(PBP)
         stats, scores, unknown = lg.derive_period_stats(events)
@@ -98,13 +66,11 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(scores[1], (2, 3))
         self.assertEqual(dict(unknown), {"XYZ": 1})
 
-    def test_comparison_with_the_box_score_finds_differences(self) -> None:
-        _, events = lg.parse_pbp(PBP)
-        stats, _, _ = lg.derive_period_stats(events)
-        notes = lg.compare_with_box(stats, lg.parse_boxscore(BOX, "OLY", "MAD"))
-        # the sample box score has Olympiacos at 7 points; the events give 2 + 1 + 2 = 5
-        self.assertIn("OLY points: play-by-play 5 vs box score 7", notes)
-        self.assertNotIn("MAD points", " ".join(notes))
+    def test_technical_foul_code_counts_as_a_foul(self) -> None:
+        _, events = lg.parse_pbp(dict(PBP, ThirdQuarter=[ev(12, 25, "MAD", "CMT1", "LLULL", "P5", 5, 3)]))
+        stats, _, unknown = lg.derive_period_stats(events)
+        self.assertEqual(stats[(3, "MAD")]["pf"], 1)
+        self.assertNotIn("CMT1", unknown)
 
 
 class FeedShapeTests(unittest.TestCase):
@@ -118,13 +84,34 @@ class FeedShapeTests(unittest.TestCase):
         self.assertEqual(meta["ignored_keys"], {"SomethingNew": 1})
         self.assertEqual(len(events), 12)
 
-    def test_score_gap_is_reported_when_events_are_missing(self) -> None:
+    def test_score_check_compares_counted_points_with_the_feed_score(self) -> None:
         _, events = lg.parse_pbp(PBP)
-        _, scores, _ = lg.derive_period_stats(events)
-        players = lg.parse_boxscore(BOX, "OLY", "MAD")
-        self.assertIn("events are missing", lg.score_gap(scores, players, "OLY", "MAD"))
-        scores[5] = (7, 3)
-        self.assertIsNone(lg.score_gap(scores, players, "OLY", "MAD"))
+        stats, scores, _ = lg.derive_period_stats(events)
+        # counted: OLY 2 + 1 + 2 = 5, MAD 3; the feed shows 5-3 at its last scoring event
+        self.assertIsNone(lg.score_check(stats, scores, "OLY", "MAD"))
+        scores[5] = (7, 3)  # the feed says 7: a scoring event is missing in what we counted
+        self.assertIn("missing", lg.score_check(stats, scores, "OLY", "MAD"))
+
+
+class EventListTests(unittest.TestCase):
+    def test_every_event_is_listed_and_only_new_ones_after_an_index(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "live_games.db"
+            lg.collect_game("E2026", 48, db, fetcher=fake_fetch)
+            connection = lg.connect(db)
+            try:
+                text, count, last = lg.format_events(connection, "E2026", 48)
+                self.assertEqual(count, 11)
+                self.assertEqual(len(text.splitlines()), 12)  # header + 11 events
+                self.assertIn("VEZENKOV", text)
+                self.assertIn("OT1", text)
+                self.assertIn("2-0", text)
+                again, none, _ = lg.format_events(connection, "E2026", 48, after_idx=last)
+                self.assertEqual((again, none), ("", 0))
+                _, tail, _ = lg.format_events(connection, "E2026", 48, after_idx=8)
+                self.assertEqual(tail, 2)
+            finally:
+                connection.close()
 
 
 class StoreTests(unittest.TestCase):
@@ -132,15 +119,17 @@ class StoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "live_games.db"
             report = lg.collect_game("E2026", 48, db, fetcher=fake_fetch)
-            self.assertEqual((report["events"], report["players"], report["live"]), (11, 5, True))
+            self.assertEqual((report["events"], report["live"]), (11, True))
+            self.assertEqual(report["periods"], [1, 2, 5])
             lg.collect_game("E2026", 48, db, fetcher=fake_fetch)
             connection = lg.connect(db)
             try:
                 count = lambda sql: connection.execute(sql).fetchone()[0]  # noqa: E731
                 self.assertEqual(count("SELECT COUNT(*) FROM pbp_events"), 11)
-                self.assertEqual(count("SELECT COUNT(*) FROM box_players"), 5)
                 self.assertEqual(count("SELECT COUNT(*) FROM games"), 1)
-                self.assertEqual(count("SELECT COUNT(*) FROM raw_payloads"), 2)  # identical downloads kept once
+                self.assertEqual(count("SELECT COUNT(*) FROM raw_payloads"), 1)  # identical downloads kept once
+                tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+                self.assertNotIn("box_players", tables)
                 self.assertEqual(count("SELECT points FROM period_stats WHERE period = 1 AND team_code = 'OLY'"), 2)
                 table = lg.format_period_table(connection, "E2026", 48)
             finally:
@@ -153,24 +142,13 @@ class StoreTests(unittest.TestCase):
             db = Path(folder) / "live_games.db"
             lg.collect_game("E2026", 48, db, fetcher=fake_fetch)
             longer = dict(PBP, ThirdQuarter=[ev(12, 21, "MAD", "2FGM", "LLULL", "P5", 5, 5)])
-            lg.collect_game("E2026", 48, db, fetcher=lambda url: longer if "PlayByPlay" in url else BOX)
+            lg.collect_game("E2026", 48, db, fetcher=lambda url: longer)
             connection = lg.connect(db)
             try:
                 self.assertEqual(connection.execute("SELECT COUNT(*) FROM pbp_events").fetchone()[0], 12)
-                self.assertEqual(connection.execute("SELECT COUNT(*) FROM raw_payloads WHERE endpoint='PlayByPlay'").fetchone()[0], 2)
+                self.assertEqual(connection.execute("SELECT COUNT(*) FROM raw_payloads").fetchone()[0], 2)
             finally:
                 connection.close()
-
-    def test_a_failing_box_score_still_saves_the_play_by_play(self) -> None:
-        def fetch(url: str):
-            if "Boxscore" in url:
-                raise OSError("down")
-            return PBP
-
-        with tempfile.TemporaryDirectory() as folder:
-            report = lg.collect_game("E2026", 48, Path(folder) / "x.db", fetcher=fetch)
-        self.assertEqual(report["events"], 11)
-        self.assertIn("down", report["box_error"])
 
     def test_an_empty_feed_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
