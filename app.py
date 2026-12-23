@@ -481,7 +481,7 @@ def render_team(profile: dict, *, show_title: bool = True) -> None:
     if profile.get("domestic_pending"):
         st.caption(DOMESTIC_PENDING)
     if combined.get("off_rtg") is not None and combined.get("def_rtg") is None:
-        st.caption("Το defensive και το net rating εμφανίζονται όπου υπάρχουν πόντοι αντιπάλου.")
+        st.caption("Σε μερικούς αγώνες πρωταθλήματος δεν ήταν δυνατή η συλλογή πόντων αντιπάλου. Για την διατήρηση ακρίβειας, δεν υπολογίζεται το defensive και το net rating σε περιπτώσεις ελλειπών δεδομένων.")
 
     left, right = st.columns(2)
     with left:
