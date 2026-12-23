@@ -161,14 +161,14 @@ const SCOPE_COLORS = {
   regional: "#e07a3d",
 };
 const RADAR_SCALES = {
-  ppg: [70, 102],
-  rpg: [28, 42],
-  apg: [14, 26],
-  spg: [4, 10],
-  bpg: [1.2, 4.5],
-  fg_pct: [0.42, 0.55],
-  tp_pct: [0.3, 0.42],
-  ft_pct: [0.68, 0.88],
+  ppg: [0, 130],
+  rpg: [0, 50],
+  apg: [0, 35],
+  spg: [0, 20],
+  bpg: [0, 7.0],
+  fg_pct: [0.0, 1.0],
+  tp_pct: [0.0, 1.0],
+  ft_pct: [0.0, 1.0],
 };
 const SCOPE_ORDER = { europe: 0, regional: 1, domestic: 2 };
 
