@@ -370,10 +370,10 @@ def _fill_schedule_points(connection: sqlite3.Connection) -> dict[str, object]:
         games_played = int(round(float(comp["gp"] or 0)))
         games = series.get((comp["name"], comp["league_code"], comp["season"]), [])
         if games_played <= 0 or len(games) != games_played:
-            unmatched.append(f"{comp['name']} {comp['league_code']}")
+            unmatched.append(f"{comp['name']} {comp['league_code']} ({len(games)}/{games_played} games known)")
             continue
         if abs(sum(points for points, _ in games) / games_played - float(comp["ppg"] or 0)) > 0.6:
-            unmatched.append(f"{comp['name']} {comp['league_code']}")
+            unmatched.append(f"{comp['name']} {comp['league_code']} (scoring average does not agree)")
             continue
         connection.execute(
             "UPDATE competition_stats SET opp_ppg = ? WHERE id = ?",

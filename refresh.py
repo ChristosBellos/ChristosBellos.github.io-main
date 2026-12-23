@@ -158,6 +158,11 @@ def print_summary(result: dict[str, object]) -> None:
             f"Γραμμές με ratings: {advanced.get('advanced_rows')}, με πόντους αντιπάλου: "
             f"{advanced.get('opponent_rows')} (Ευρώπη) + {advanced.get('schedule_rows')} (εγχώρια)"
         )
+        missing = [str(item) for item in advanced.get("schedule_unmatched") or []]
+        if missing:
+            print(f"Χωρίς πόντους αντιπάλου (λείπουν αγώνες από το πρόγραμμα): {len(missing)}")
+            for item in missing[:40]:
+                print(f"      {item}")
     for name, message in (result["errors"] or {}).items():  # type: ignore[union-attr]
         print(f"ΣΦΑΛΜΑ στο βήμα '{name}': {message}")
     if result["published"]:

@@ -305,6 +305,17 @@ function availableScopes(scopes) {
   return order.map((key) => [key, scopes[key]]);
 }
 
+// A team that plays in a single competition group (only a domestic league, or only Europe)
+// has one set of numbers: the charts then show the one overall bar instead of two equal ones.
+function otherScopes(scopes) {
+  return ["europe", "domestic", "regional"].filter((key) => scopes[key]);
+}
+
+function chartScopes(scopes) {
+  if (otherScopes(scopes).length <= 1) return [["combined", scopes.combined]];
+  return availableScopes(scopes);
+}
+
 function viewKeys(scopes) {
   const keys = ["combined", "europe", "domestic"];
   if (scopes.regional) keys.push("regional");
@@ -500,7 +511,7 @@ function chartLayout(title) {
 }
 
 function groupedBars(scopes, keys, title, asPercent, showZero) {
-  const traces = availableScopes(scopes).map(([key, block]) => ({
+  const traces = chartScopes(scopes).map(([key, block]) => ({
     type: "bar",
     name: scopeLabel(key),
     x: keys.map((stat) => statLabel(stat)),
@@ -518,8 +529,10 @@ function radarChart(scopes) {
   const stats = ["ppg", "rpg", "apg", "spg", "bpg", "fg_pct", "tp_pct", "ft_pct"];
   const labels = stats.map((stat) => statLabel(stat));
   const traces = [];
-  availableScopes(scopes).forEach(([key, block]) => {
-    if (key === "combined" && ["europe", "domestic", "regional"].some((other) => scopes[other])) return;
+  const radarScopes = otherScopes(scopes).length <= 1
+    ? chartScopes(scopes)
+    : availableScopes(scopes).filter(([key]) => key !== "combined");
+  radarScopes.forEach(([key, block]) => {
     const radii = [];
     const custom = [];
     stats.forEach((stat) => {
