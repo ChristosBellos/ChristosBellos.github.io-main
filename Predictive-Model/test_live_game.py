@@ -93,6 +93,68 @@ class FeedShapeTests(unittest.TestCase):
         self.assertIn("missing", lg.score_check(stats, scores, "OLY", "MAD"))
 
 
+class TeamStatsTests(unittest.TestCase):
+    """One period, numbers small enough to check by hand."""
+
+    @staticmethod
+    def events():
+        a = [("2FGM",), ("2FGM",), ("3FGM",), ("3FGA",), ("FTM",), ("FTA",), ("O",), ("D",), ("D",), ("AS",),
+             ("ST",), ("TO",), ("FV",), ("CM",), ("OF",)]
+        b = [("2FGM",), ("2FGA",), ("2FGA",), ("3FGA",), ("FTM",), ("FTM",), ("D",), ("O",), ("O",), ("TO",),
+             ("TO",), ("AS",)]
+        rows = [ev(i, 1, "OLY", play[0]) for i, play in enumerate(a)]
+        rows += [ev(100 + i, 2, "MAD", play[0]) for i, play in enumerate(b)]
+        return lg.parse_pbp({"CodeTeamA": "OLY", "CodeTeamB": "MAD", "FirstQuarter": rows})[1]
+
+    def test_basic_statistics(self) -> None:
+        table = lg.team_period_stats(self.events(), "OLY", "MAD")
+        a, b = table[1]["OLY"], table[1]["MAD"]
+        self.assertEqual((a["points"], a["fgm"], a["fgm2"], a["fgm3"], a["ftm"]), (8, 3, 2, 1, 1))
+        self.assertEqual((a["fga"], a["fga2"], a["fga3"], a["fta"]), (4, 2, 2, 2))
+        self.assertEqual((a["reb"], a["orb"], a["drb"], a["ast"], a["stl"], a["blk"], a["tov"], a["pf"]),
+                         (3, 1, 2, 1, 1, 1, 1, 2))  # pf = a personal foul + an offensive foul
+        self.assertAlmostEqual(a["fg_pct"], 0.75)
+        self.assertAlmostEqual(a["fg2_pct"], 1.0)
+        self.assertAlmostEqual(a["fg3_pct"], 0.5)
+        self.assertAlmostEqual(a["ft_pct"], 0.5)
+        self.assertEqual((b["points"], b["fgm"], b["fga"], b["tov"], b["reb"]), (4, 1, 4, 2, 3))
+        self.assertAlmostEqual(b["ft_pct"], 1.0)
+        self.assertAlmostEqual(b["fg3_pct"], 0.0)
+
+    def test_advanced_statistics(self) -> None:
+        a = lg.team_period_stats(self.events(), "OLY", "MAD")[1]["OLY"]
+        poss = 0.96 * (4 - 1 + 1 + 0.44 * 2)  # both teams have 4.6848
+        self.assertAlmostEqual(a["possessions"], poss)
+        self.assertAlmostEqual(a["off_rtg"], 800 / poss)
+        self.assertAlmostEqual(a["def_rtg"], 400 / poss)
+        self.assertAlmostEqual(a["ts_pct"], 8 / (2 * (4 + 0.44 * 2)))
+        self.assertAlmostEqual(a["efg_pct"], 3.5 / 4)
+        self.assertAlmostEqual(a["orb_pct"], 1 / (1 + 1))  # own ORB / (own ORB + opponent DRB)
+        self.assertAlmostEqual(a["drb_pct"], 2 / (2 + 2))
+        self.assertAlmostEqual(a["trb_pct"], 3 / 6)
+        self.assertAlmostEqual(a["ast_pct"], 1 / 3)
+        self.assertAlmostEqual(a["tov_pct"], 1 / (4 + 0.44 * 2 + 1))
+        self.assertAlmostEqual(a["stl_pct"], 1 / poss)  # per opponent possession
+        self.assertAlmostEqual(a["blk_pct"], 1 / 3)  # per opponent two-point attempt
+
+    def test_whole_game_row_and_empty_denominators(self) -> None:
+        rows = self.events() + lg.parse_pbp({"CodeTeamA": "OLY", "CodeTeamB": "MAD", "SecondQuarter": [
+            ev(300, 12, "OLY", "2FGM"), ev(301, 12, "MAD", "D")]})[1]
+        table = lg.team_period_stats(rows, "OLY", "MAD")
+        self.assertEqual(sorted(table), [0, 1, 2])
+        self.assertEqual(table[0]["OLY"]["points"], 10)
+        self.assertEqual(table[2]["OLY"]["points"], 2)
+        self.assertIsNone(table[2]["MAD"]["fg_pct"])  # no shots in that period
+        self.assertEqual(table[2]["MAD"]["drb"], 1)
+        text = lg.format_team_period_stats(table, {"OLY": "Olympiacos", "MAD": "Real Madrid"})
+        self.assertIn("WHOLE GAME", text)
+        self.assertIn("75.0%", text)
+
+    def test_one_team_only_gives_nothing_to_compare(self) -> None:
+        events = [e for e in self.events() if e["team_code"] == "OLY"]
+        self.assertEqual(lg.team_period_stats(events, "OLY", ""), {})
+
+
 class EventListTests(unittest.TestCase):
     def test_every_event_is_listed_and_only_new_ones_after_an_index(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

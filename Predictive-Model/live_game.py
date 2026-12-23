@@ -8,7 +8,7 @@ Examples (run from the project folder)::
     python live_game.py list  --season 2026 --round 12          # find the game code
     python live_game.py fetch --season 2026 --game 48           # one download, saves and prints
     python live_game.py fetch --season 2026 --game 48 --watch 20   # repeat every 20 s until the game ends
-    python live_game.py show  --season 2026 --game 48           # print what is stored (--events: every event too)
+    python live_game.py show  --season 2026 --game 48           # print what is stored (--events: every event, --stats: full statistics)
     python live_game.py fetch --season 2026 --game 48 --inspect # print the raw structure (to check the feed)
 
 Use ``--competition U`` for the Eurocup (default ``E`` = Euroleague).
@@ -87,8 +87,14 @@ PLAY_EFFECTS: dict[str, tuple[tuple[str, int], ...]] = {
     "TO": (("tov", 1),),
     "FV": (("blk", 1),),
     "AG": (("blk_against", 1),),
+    # fouls of every kind count in "pf": personal, offensive and the technical / unsportsmanlike /
+    # disqualifying ones. "RV" (foul received) is the other side of the same foul and is not added.
     "CM": (("pf", 1),),
+    "OF": (("pf", 1),),
+    "CMT": (("pf", 1),),
     "CMT1": (("pf", 1),),
+    "CMU": (("pf", 1),),
+    "CMD": (("pf", 1),),
     "RV": (("fouls_drawn", 1),),
 }
 # Codes that mark structure rather than a statistic: seen, but not "unknown".
@@ -338,6 +344,150 @@ def derive_period_stats(
         for field, amount in effects:
             bucket[field] += amount
     return stats, scores, unknown
+
+
+# ---------------------------------------------------------------- statistics of each team in each period
+
+# Order of the lines of the table printed by ``show --stats``: (key, label, kind). kind: n = count,
+# p = share (0-1, shown as %), r = rating per 100 possessions.
+TEAM_STAT_LAYOUT: tuple[tuple[str, str, str], ...] = (
+    ("points", "PTS", "n"), ("reb", "REB", "n"), ("drb", "DREB", "n"), ("orb", "OREB", "n"),
+    ("ast", "AST", "n"), ("stl", "STL", "n"), ("blk", "BLK", "n"), ("tov", "TOV", "n"), ("pf", "PF", "n"),
+    ("fgm", "FGM", "n"), ("fgm2", "2PM", "n"), ("fgm3", "3PM", "n"), ("ftm", "FTM", "n"),
+    ("fg_pct", "FG%", "p"), ("fg2_pct", "2P%", "p"), ("fg3_pct", "3P%", "p"), ("ft_pct", "FT%", "p"),
+    ("fga", "FGA", "n"), ("fga2", "2PA", "n"), ("fga3", "3PA", "n"), ("fta", "FTA", "n"),
+    ("possessions", "POSS", "d"),
+    ("ts_pct", "TS%", "p"), ("efg_pct", "eFG%", "p"), ("orb_pct", "ORB%", "p"), ("drb_pct", "DRB%", "p"),
+    ("trb_pct", "TRB%", "p"), ("ast_pct", "AST%", "p"), ("tov_pct", "TOV%", "p"), ("stl_pct", "STL%", "p"),
+    ("blk_pct", "BLK%", "p"), ("off_rtg", "ORtg", "r"), ("def_rtg", "DRtg", "r"),
+)
+
+
+def _ratio(numerator: float, denominator: float) -> float | None:
+    return numerator / denominator if denominator else None
+
+
+def _team_line(own: dict[str, int], opp: dict[str, int]) -> dict[str, float | int | None]:
+    """All statistics of one team in one period, given its own counters and the opponent's."""
+    fgm = own["fgm2"] + own["fgm3"]
+    fga = own["fga2"] + own["fga3"]
+    reb = own["orb"] + own["drb"]
+    opp_fga = opp["fga2"] + opp["fga3"]
+    possessions = 0.96 * (fga - own["orb"] + own["tov"] + 0.44 * own["fta"])
+    opp_possessions = 0.96 * (opp_fga - opp["orb"] + opp["tov"] + 0.44 * opp["fta"])
+    line: dict[str, float | int | None] = {
+        "points": own["points"], "reb": reb, "drb": own["drb"], "orb": own["orb"], "ast": own["ast"],
+        "stl": own["stl"], "blk": own["blk"], "tov": own["tov"], "pf": own["pf"],
+        "fgm": fgm, "fgm2": own["fgm2"], "fgm3": own["fgm3"], "ftm": own["ftm"],
+        "fga": fga, "fga2": own["fga2"], "fga3": own["fga3"], "fta": own["fta"],
+        "fg_pct": _ratio(fgm, fga),
+        "fg2_pct": _ratio(own["fgm2"], own["fga2"]),
+        "fg3_pct": _ratio(own["fgm3"], own["fga3"]),
+        "ft_pct": _ratio(own["ftm"], own["fta"]),
+        "possessions": possessions,
+        # points / (2 x (FGA + 0.44 x FTA))
+        "ts_pct": _ratio(own["points"], 2 * (fga + 0.44 * own["fta"])),
+        # (FGM + 0.5 x 3PM) / FGA
+        "efg_pct": _ratio(fgm + 0.5 * own["fgm3"], fga),
+        # rebounds taken / rebounds available (own + opponent's of the other kind)
+        "orb_pct": _ratio(own["orb"], own["orb"] + opp["drb"]),
+        "drb_pct": _ratio(own["drb"], own["drb"] + opp["orb"]),
+        "trb_pct": _ratio(reb, reb + opp["orb"] + opp["drb"]),
+        # share of the made field goals that were assisted
+        "ast_pct": _ratio(own["ast"], fgm),
+        # turnovers / (FGA + 0.44 x FTA + TOV)
+        "tov_pct": _ratio(own["tov"], fga + 0.44 * own["fta"] + own["tov"]),
+        # steals per opponent possession; blocks per opponent two-point attempt
+        "stl_pct": _ratio(own["stl"], opp_possessions),
+        "blk_pct": _ratio(own["blk"], opp["fga2"]),
+        # points scored / allowed per 100 possessions (same convention as advanced.py: own possessions)
+        "off_rtg": _ratio(own["points"] * 100.0, possessions),
+        "def_rtg": _ratio(opp["points"] * 100.0, possessions),
+    }
+    return line
+
+
+def team_period_stats(
+    events: list[dict[str, Any]],
+    code_a: str = "",
+    code_b: str = "",
+) -> dict[int, dict[str, dict[str, float | int | None]]]:
+    """Statistics of each team in each period of a game, from its play-by-play events.
+
+    Returns ``{period: {team_code: {statistic: value}}}``. The periods are 1-4 and 5, 6... for the
+    overtimes; period ``0`` is the whole game. Ratios are fractions (0.5 = 50%), the ratings are
+    points per 100 possessions, and a value is ``None`` when its denominator is zero.
+
+    Statistics: PTS, REB, DREB, OREB, AST, STL, BLK, TOV, PF (fouls of every kind), FGM, 2PM, 3PM,
+    FTM, FG%, 2P%, 3P%, FT%, FGA, 2PA, 3PA, FTA, and the advanced ones: possessions, TS%, eFG%,
+    ORB%, DRB%, TRB%, AST%, TOV%, STL%, BLK%, ORtg, DRtg. The formulas are in ``_team_line``.
+    """
+    counted, _, _ = derive_period_stats(events)
+    teams = [code for code in (code_a, code_b) if code]
+    if len(teams) < 2:
+        teams = sorted({team for _, team in counted})[:2]
+    if len(teams) < 2:
+        return {}  # the opponent is needed for the rebound, steal and block percentages and for DRtg
+    periods = sorted({period for period, _ in counted})
+    zero = {field: 0 for field in STAT_FIELDS}
+    result: dict[int, dict[str, dict[str, float | int | None]]] = {}
+    totals = {team: dict(zero) for team in teams}
+    for period in periods:
+        per_team = {team: counted.get((period, team), dict(zero)) for team in teams}
+        for team, values in per_team.items():
+            for field in STAT_FIELDS:
+                totals[team][field] += values[field]
+        result[period] = {
+            team: _team_line(per_team[team], per_team[other])
+            for team in teams
+            for other in teams
+            if other != team
+        }
+    if periods:
+        result[0] = {
+            team: _team_line(totals[team], totals[other])
+            for team in teams
+            for other in teams
+            if other != team
+        }
+    return dict(sorted(result.items()))
+
+
+def load_events(connection: sqlite3.Connection, season_code: str, game_code: int) -> list[dict[str, Any]]:
+    """The stored play-by-play events of a game, in game order."""
+    rows = connection.execute(
+        "SELECT * FROM pbp_events WHERE season_code = ? AND game_code = ? ORDER BY idx", (season_code, game_code)
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def format_team_period_stats(
+    table: dict[int, dict[str, dict[str, float | int | None]]],
+    names: dict[str, str] | None = None,
+) -> str:
+    """The result of ``team_period_stats`` as text: one block per period, one column per team."""
+    names = names or {}
+    lines: list[str] = []
+    for period, per_team in table.items():
+        teams = list(per_team)
+        title = "WHOLE GAME" if period == 0 else period_label(period)
+        lines.append(f"\n== {title} ==")
+        lines.append(f"{'':<7}" + "".join(f"{str(names.get(team) or team)[:20]:>22}" for team in teams))
+        for key, label, kind in TEAM_STAT_LAYOUT:
+            cells = []
+            for team in teams:
+                value = per_team[team][key]
+                if value is None:
+                    text = "-"
+                elif kind == "p":
+                    text = f"{value * 100:.1f}%"
+                elif kind in ("r", "d"):
+                    text = f"{value:.1f}"
+                else:
+                    text = str(int(value))
+                cells.append(f"{text:>22}")
+            lines.append(f"{label:<7}" + "".join(cells))
+    return "\n".join(lines)
 
 
 def score_check(
@@ -651,6 +801,8 @@ def main(argv: list[str] | None = None) -> int:
     p_show = sub.add_parser("show", help="print the stored per-period statistics of a game")
     common(p_show)
     p_show.add_argument("--events", action="store_true", help="also list every stored event")
+    p_show.add_argument("--stats", action="store_true",
+                        help="print the full statistics of each team in each period, with the advanced ones")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
@@ -668,6 +820,19 @@ def main(argv: list[str] | None = None) -> int:
                 if args.events:
                     print()
                     print(format_events(connection, season_code, args.game)[0] or "No events stored.")
+                if args.stats:
+                    game = connection.execute(
+                        "SELECT * FROM games WHERE season_code = ? AND game_code = ?", (season_code, args.game)
+                    ).fetchone()
+                    if game is None:
+                        print("Game not stored.")
+                    else:
+                        table = team_period_stats(
+                            load_events(connection, season_code, args.game), game["team_a_code"], game["team_b_code"]
+                        )
+                        print(format_team_period_stats(
+                            table, {game["team_a_code"]: game["team_a_name"], game["team_b_code"]: game["team_b_name"]}
+                        ))
             finally:
                 connection.close()
             return 0
