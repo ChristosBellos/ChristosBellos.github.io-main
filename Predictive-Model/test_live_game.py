@@ -155,6 +155,135 @@ class TeamStatsTests(unittest.TestCase):
         self.assertEqual(lg.team_period_stats(events, "OLY", ""), {})
 
 
+class CommandTests(unittest.TestCase):
+    def test_show_of_a_game_that_was_never_fetched_says_so_once(self) -> None:
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as folder:
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = lg.main(["show", "--season", "2026", "--game", "50", "--stats", "--db", str(Path(folder) / "x.db")])
+            self.assertEqual(code, 1)
+            self.assertEqual(out.getvalue().count("is not stored"), 1)
+            self.assertIn("fetch", out.getvalue())
+
+    def test_fetch_with_stats_prints_the_game_table(self) -> None:
+        import contextlib
+        import io
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as folder:
+            out = io.StringIO()
+            with mock.patch.object(lg, "fetch_json", fake_fetch), contextlib.redirect_stdout(out):
+                code = lg.main(["fetch", "--season", "2026", "--game", "48", "--stats", "--blocks", "--no-events",
+                                "--db", str(Path(folder) / "x.db")])
+        self.assertEqual(code, 0)
+        text = out.getvalue()
+        self.assertIn("Game table", text)
+        self.assertIn("Game Result", text)
+        self.assertIn("ORtg", text)
+        self.assertIn("WHOLE GAME", text)  # --blocks
+
+
+def full_game(live: bool = False, overtime: bool = False) -> dict:
+    """A short complete game: Olympiacos (team A) 8 - 5 Real Madrid, a few events in each quarter."""
+    payload = {
+        "Live": live, "TeamA": "Olympiacos", "TeamB": "Real Madrid", "CodeTeamA": "OLY", "CodeTeamB": "MAD",
+        "FirstQuarter": [ev(1, 2, "OLY", "2FGM", "V", "P1", 2, 0), ev(2, 5, "MAD", "3FGM", "C", "P3", 2, 3)],
+        "SecondQuarter": [ev(3, 12, "OLY", "2FGM", "V", "P1", 4, 3), ev(4, 14, "OLY", "D", "F", "P4", 4, 3)],
+        "ThirdQuarter": [ev(5, 22, "MAD", "2FGM", "L", "P5", 4, 5)],
+        "FourthQuarter": [ev(6, 35, "OLY", "3FGM", "V", "P1", 7, 5), ev(7, 38, "OLY", "FTM", "V", "P1", 8, 5)],
+    }
+    if overtime:
+        payload["ExtraTime"] = [ev(8, 42, "MAD", "3FGM", "C", "P3", 8, 8), ev(9, 44, "MAD", "2FGM", "C", "P3", 8, 10)]
+    return payload
+
+
+def feed_with_home(home_code: str, home_name: str, live: bool = False, overtime: bool = False):
+    def fetch(url: str):
+        if "PlayByPlay" in url:
+            return full_game(live, overtime)
+        return {"data": [{"gameCode": 48, "local": {"club": {"code": home_code, "name": home_name}}}]}
+    return fetch
+
+
+class GameTableTests(unittest.TestCase):
+    def rows(self, fetcher, **options):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "live_games.db"
+            lg.collect_game("E2026", 48, db, fetcher=fetcher, **options)
+            connection = lg.connect(db)
+            try:
+                rows, source = lg.game_table_rows(connection, "E2026", 48, options.get("include_overtime", False))
+                stored = connection.execute(
+                    "SELECT team_code, period, game_result, points FROM game_period_table ORDER BY home DESC, period"
+                ).fetchall()
+            finally:
+                connection.close()
+            return rows, source, [tuple(r) for r in stored], db
+
+    def test_eight_rows_home_first_and_game_result_on_every_row(self) -> None:
+        rows, source, stored, _ = self.rows(feed_with_home("OLY", "Olympiacos"))
+        self.assertEqual(source, "feed")
+        self.assertEqual(len(rows), 8)
+        self.assertEqual([(r["Team"], r["Period"]) for r in rows],
+                         [("OLY", 1), ("OLY", 2), ("OLY", 3), ("OLY", 4), ("MAD", 1), ("MAD", 2), ("MAD", 3), ("MAD", 4)])
+        self.assertEqual({r["Game Result"] for r in rows}, {1})  # OLY is at home and won 8-5
+        self.assertEqual(list(rows[0])[-1], "Game Result")  # last column
+        self.assertEqual(rows[3]["PTS"], 4)  # OLY quarter 4: 3FGM + FTM
+        self.assertEqual(rows[0]["Home"], 1)
+        self.assertEqual(len(stored), 8)
+        self.assertEqual(stored[0], ("OLY", 1, 1, 2.0))
+
+    def test_visitors_win_gives_zero_when_the_other_team_is_home(self) -> None:
+        rows, source, _, _ = self.rows(feed_with_home("MAD", "Real Madrid"))
+        self.assertEqual(source, "feed")
+        self.assertEqual({r["Game Result"] for r in rows}, {0})  # MAD at home, OLY (visitors) won
+        self.assertEqual(rows[0]["Team"], "MAD")
+
+    def test_home_is_matched_by_name_and_otherwise_assumed(self) -> None:
+        rows, source, _, _ = self.rows(feed_with_home("XYZ", "Real Madrid Baloncesto"))
+        self.assertEqual((source, rows[0]["Team"]), ("feed", "MAD"))
+        rows, source, _, _ = self.rows(fake_fetch)  # the feed has no games list
+        self.assertEqual((source, rows[0]["Team"]), ("assumed", "OLY"))
+
+    def test_live_game_has_no_result_yet(self) -> None:
+        rows, _, _, _ = self.rows(feed_with_home("OLY", "Olympiacos", live=True))
+        self.assertEqual({r["Game Result"] for r in rows}, {None})
+
+    def test_overtime_only_when_asked_but_it_decides_the_result(self) -> None:
+        fetcher = feed_with_home("OLY", "Olympiacos", overtime=True)
+        rows, _, _, _ = self.rows(fetcher)
+        self.assertEqual(len(rows), 8)
+        self.assertEqual({r["Game Result"] for r in rows}, {0})  # 8-10 after the overtime: the visitors won
+        rows, _, _, _ = self.rows(fetcher, include_overtime=True)
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(sorted({r["Period"] for r in rows}), [1, 2, 3, 4, 5])
+
+    def test_dataframe_and_text(self) -> None:
+        try:
+            import pandas  # noqa: F401
+        except ImportError:
+            self.skipTest("pandas is not installed")
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "live_games.db"
+            lg.collect_game("E2026", 48, db, fetcher=feed_with_home("OLY", "Olympiacos"))
+            frame = lg.game_dataframe(db, "E2026", 48)
+            connection = lg.connect(db)
+            try:
+                text = lg.format_game_table(lg.game_table_rows(connection, "E2026", 48)[0])
+            finally:
+                connection.close()
+        self.assertEqual(frame.shape[0], 8)
+        self.assertEqual(frame.columns[-1], "Game Result")
+        for label in ("PTS", "REB", "DREB", "OREB", "AST", "STL", "BLK", "TOV", "PF", "FGM", "2PM", "3PM", "FTM",
+                      "FG%", "2P%", "3P%", "FT%", "FGA", "2PA", "3PA", "TS%", "eFG%", "ORB%", "DRB%", "TRB%", "AST%",
+                      "TOV%", "STL%", "BLK%", "ORtg", "DRtg"):
+            self.assertIn(label, frame.columns)
+        self.assertIn("Game Result", text)
+
+
 class EventListTests(unittest.TestCase):
     def test_every_event_is_listed_and_only_new_ones_after_an_index(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

@@ -8,7 +8,8 @@ Examples (run from the project folder)::
     python live_game.py list  --season 2026 --round 12          # find the game code
     python live_game.py fetch --season 2026 --game 48           # one download, saves and prints
     python live_game.py fetch --season 2026 --game 48 --watch 20   # repeat every 20 s until the game ends
-    python live_game.py show  --season 2026 --game 48           # print what is stored (--events: every event, --stats: full statistics)
+    python live_game.py show  --season 2026 --game 48           # print what is stored (--events: every event, --stats: game table)
+    python live_game.py fetch --season 2026 --game 48 --stats   # also print the game table (team x period) with Game Result
     python live_game.py fetch --season 2026 --game 48 --inspect # print the raw structure (to check the feed)
 
 Use ``--competition U`` for the Eurocup (default ``E`` = Euroleague).
@@ -16,7 +17,8 @@ Use ``--competition U`` for the Eurocup (default ``E`` = Euroleague).
 Sources (public feeds, same family as the ones the project already uses):
 
 * ``https://live.euroleague.net/api/PlayByPlay?gamecode=N&seasoncode=E2026``
-* ``https://api-live.euroleague.net/v2/competitions/E/seasons/E2026/games`` (for ``list``)
+* ``https://api-live.euroleague.net/v2/competitions/E/seasons/E2026/games`` (for ``list``, and to learn
+  which team is at home)
 
 The box score is not used: the statistics per period are derived from the play-by-play events.
 Every download is also kept as raw JSON in the database, so if the feed changes
@@ -151,6 +153,13 @@ CREATE TABLE IF NOT EXISTS period_scores (
     score_a INTEGER,
     score_b INTEGER,
     PRIMARY KEY (season_code, game_code, period)
+);
+CREATE TABLE IF NOT EXISTS game_sides (
+    season_code TEXT NOT NULL,
+    game_code INTEGER NOT NULL,
+    home_code TEXT NOT NULL,
+    source TEXT NOT NULL,
+    PRIMARY KEY (season_code, game_code)
 );
 CREATE TABLE IF NOT EXISTS raw_payloads (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -490,6 +499,141 @@ def format_team_period_stats(
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------- the table of one game (team x period)
+
+DATASET_PERIODS = (1, 2, 3, 4)  # overtimes are added only on request
+
+
+def find_home_code(
+    competition: str,
+    season_code: str,
+    game_code: int,
+    meta: dict[str, Any],
+    fetcher: Callable[[str], Any],
+) -> tuple[str, str]:
+    """Code of the home team and where that came from: ``feed`` (confirmed) or ``assumed`` (team A).
+
+    The season games feed names the home club (``local``) of every game; its code or name is matched
+    with the two teams of the play-by-play. If that is not possible, team A is taken as the home team.
+    """
+    code_a, code_b = meta["team_a_code"], meta["team_b_code"]
+
+    def plain(text: Any) -> str:
+        return "".join(ch for ch in str(text or "").lower() if ch.isalnum())
+
+    try:
+        payload = fetcher(GAMES_URL.format(competition=competition, season_code=season_code) + "?limit=600")
+        games = payload.get("data", []) if isinstance(payload, dict) else []
+        for game in games:
+            if as_int_or_none(game.get("gameCode")) != game_code:
+                continue
+            club = (game.get("local") or {}).get("club") or {}
+            home_code = as_text(club.get("code")).upper()
+            if home_code and home_code == code_a.upper():
+                return code_a, "feed"
+            if home_code and home_code == code_b.upper():
+                return code_b, "feed"
+            home_name = plain(club.get("name"))
+            for code, name in ((code_a, meta["team_a_name"]), (code_b, meta["team_b_name"])):
+                other = plain(name)
+                if home_name and other and (home_name in other or other in home_name):
+                    return code, "feed"
+    except Exception as exc:  # noqa: BLE001 - the home team is a detail: fall back to the assumption
+        logger.info("Home team lookup failed: %s", exc)
+    return code_a, "assumed"
+
+
+def game_result_value(game: sqlite3.Row, home_code: str) -> int | None:
+    """1 when the home team won, 0 when the visitors won; ``None`` while the game is live or tied."""
+    if game["live"] or game["score_a"] is None or game["score_b"] is None or game["score_a"] == game["score_b"]:
+        return None
+    winner = game["team_a_code"] if game["score_a"] > game["score_b"] else game["team_b_code"]
+    return 1 if winner == home_code else 0
+
+
+def game_table_rows(
+    connection: sqlite3.Connection,
+    season_code: str,
+    game_code: int,
+    include_overtime: bool = False,
+) -> tuple[list[dict[str, Any]], str]:
+    """The rows of the game table (one per team and period) and the source of the home team.
+
+    Columns: Game Code, Team, Home (1 = home team), Period, every statistic of ``TEAM_STAT_LAYOUT``
+    and, last, Game Result (1 = home team won, 0 = visitors won, the same value on every row).
+    Computed only from the stored play-by-play events. Home team first, then the visitors.
+    """
+    game = connection.execute(
+        "SELECT * FROM games WHERE season_code = ? AND game_code = ?", (season_code, game_code)
+    ).fetchone()
+    if game is None:
+        return [], "assumed"
+    side = connection.execute(
+        "SELECT home_code, source FROM game_sides WHERE season_code = ? AND game_code = ?", (season_code, game_code)
+    ).fetchone()
+    home, source = (side["home_code"], side["source"]) if side else (game["team_a_code"], "assumed")
+    table = team_period_stats(load_events(connection, season_code, game_code), game["team_a_code"], game["team_b_code"])
+    result = game_result_value(game, home)
+    rows: list[dict[str, Any]] = []
+    for period, per_team in table.items():
+        if period == 0 or (period not in DATASET_PERIODS and not include_overtime):
+            continue
+        for team, stats in per_team.items():
+            row: dict[str, Any] = {"Game Code": game_code, "Team": team, "Home": int(team == home), "Period": period}
+            for key, label, _ in TEAM_STAT_LAYOUT:
+                row[label] = stats[key]
+            row["Game Result"] = result
+            rows.append(row)
+    rows.sort(key=lambda row: (-row["Home"], row["Period"]))
+    return rows, source
+
+
+def save_game_table(
+    connection: sqlite3.Connection, season_code: str, game_code: int, rows: list[dict[str, Any]]
+) -> None:
+    """Keep the table of the game in the database (replaced on every download)."""
+    keys = [key for key, _, _ in TEAM_STAT_LAYOUT]
+    labels = [label for _, label, _ in TEAM_STAT_LAYOUT]
+    with connection:
+        connection.execute("DELETE FROM game_period_table WHERE season_code = ? AND game_code = ?", (season_code, game_code))
+        connection.executemany(
+            f"INSERT INTO game_period_table (season_code, game_code, team_code, home, period, {', '.join(keys)}, game_result)"
+            f" VALUES (?, ?, ?, ?, ?, {', '.join('?' * len(keys))}, ?)",
+            [(season_code, game_code, r["Team"], r["Home"], r["Period"], *[r[label] for label in labels], r["Game Result"])
+             for r in rows],
+        )
+
+
+def game_dataframe(
+    db_path: Path | str | None, season_code: str, game_code: int, include_overtime: bool = False
+):  # -> pandas.DataFrame
+    """The game table as a pandas DataFrame, for use in a notebook or a model. Needs pandas."""
+    import pandas as pd
+
+    connection = connect(db_path)
+    try:
+        rows, _ = game_table_rows(connection, season_code, game_code, include_overtime)
+    finally:
+        connection.close()
+    frame = pd.DataFrame(rows)
+    if not frame.empty:
+        frame["Game Result"] = frame["Game Result"].astype("Int64")
+    return frame
+
+
+def format_game_table(rows: list[dict[str, Any]]) -> str:
+    """The game table as text (a pandas DataFrame when pandas is installed)."""
+    if not rows:
+        return "No rows: the game has no events yet."
+    try:
+        import pandas as pd
+    except ImportError:
+        return "\n".join(["\t".join(rows[0])] + ["\t".join("" if v is None else str(v) for v in r.values()) for r in rows])
+    frame = pd.DataFrame(rows)
+    frame["Game Result"] = frame["Game Result"].astype("Int64")
+    return frame.to_string(index=False, float_format=lambda value: f"{value:.3f}")
+
+
 def score_check(
     stats: dict[tuple[int, str], dict[str, int]],
     scores: dict[int, tuple[int | None, int | None]],
@@ -521,6 +665,13 @@ def connect(db_path: Path | str | None = None) -> sqlite3.Connection:
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
     connection.executescript(SCHEMA)
+    stat_columns = ", ".join(f"{key} REAL" for key, _, _ in TEAM_STAT_LAYOUT)
+    connection.execute(
+        "CREATE TABLE IF NOT EXISTS game_period_table ("
+        "season_code TEXT NOT NULL, game_code INTEGER NOT NULL, team_code TEXT NOT NULL, home INTEGER NOT NULL, "
+        f"period INTEGER NOT NULL, {stat_columns}, game_result INTEGER, "
+        "PRIMARY KEY (season_code, game_code, team_code, period))"
+    )
     return connection
 
 
@@ -598,10 +749,12 @@ def collect_game(
     game_code: int,
     db_path: Path | str | None = None,
     *,
-    fetcher: Callable[[str], Any] = fetch_json,
+    fetcher: Callable[[str], Any] | None = None,
     keep_raw: bool = True,
+    include_overtime: bool = False,
 ) -> dict[str, Any]:
     """Download the play-by-play of one game and store it. Returns a report."""
+    fetcher = fetcher or fetch_json
     payload = fetcher(live_url("PlayByPlay", season_code, game_code))
     if not payload:
         raise RuntimeError(
@@ -614,6 +767,18 @@ def collect_game(
     connection = connect(db_path)
     try:
         save_game(connection, season_code, game_code, meta, events, stats, scores)
+        known = connection.execute(
+            "SELECT source FROM game_sides WHERE season_code = ? AND game_code = ?", (season_code, game_code)
+        ).fetchone()
+        if known is None or known["source"] != "feed":  # the home team never changes: ask the feed once
+            home_code, home_source = find_home_code(competition_of(season_code), season_code, game_code, meta, fetcher)
+            with connection:
+                connection.execute(
+                    "INSERT OR REPLACE INTO game_sides (season_code, game_code, home_code, source) VALUES (?, ?, ?, ?)",
+                    (season_code, game_code, home_code, home_source),
+                )
+        table_rows, _ = game_table_rows(connection, season_code, game_code, include_overtime)
+        save_game_table(connection, season_code, game_code, table_rows)
         if keep_raw:
             with connection:
                 _store_raw(connection, season_code, game_code, "PlayByPlay", payload)
@@ -687,6 +852,30 @@ def format_events(
             f"{(row['player'] or '')[:23]:<24} {row['play_type'] or '':<8} {score:<8} {info}".rstrip()
         )
     return "\n".join(lines), len(rows), rows[-1]["idx"]
+
+
+def print_team_stats(connection: sqlite3.Connection, season_code: str, game_code: int) -> None:
+    """The statistics of each team in each period as detailed blocks (one block per period)."""
+    game = connection.execute(
+        "SELECT * FROM games WHERE season_code = ? AND game_code = ?", (season_code, game_code)
+    ).fetchone()
+    if game is None:
+        return
+    table = team_period_stats(load_events(connection, season_code, game_code), game["team_a_code"], game["team_b_code"])
+    print(format_team_period_stats(table, {game["team_a_code"]: game["team_a_name"], game["team_b_code"]: game["team_b_name"]}))
+
+
+def print_game_table(
+    connection: sqlite3.Connection, season_code: str, game_code: int, include_overtime: bool = False
+) -> None:
+    """The team x period table of the game, with Game Result in the last column."""
+    rows, source = game_table_rows(connection, season_code, game_code, include_overtime)
+    print("\nGame table (one row per team and period, from the play-by-play events only):")
+    print(format_game_table(rows))
+    if rows and rows[0]["Game Result"] is None:
+        print("Game Result is empty: the game is still live (or ended level), so there is no winner yet.")
+    if source == "assumed":
+        print("Note: the home team could not be confirmed from the games feed; team A of the play-by-play is taken as home.")
 
 
 def print_report(
@@ -796,13 +985,19 @@ def main(argv: list[str] | None = None) -> int:
                          help="repeat every N seconds (at least 10) until the game is no longer live")
     p_fetch.add_argument("--no-raw", action="store_true", help="do not keep the raw JSON copies")
     p_fetch.add_argument("--no-events", action="store_true", help="do not list the events one by one (only the summary)")
+    p_fetch.add_argument("--stats", action="store_true",
+                         help="also print the game table: statistics of each team in each period, with Game Result")
+    p_fetch.add_argument("--blocks", action="store_true", help="also print the statistics as one detailed block per period")
+    p_fetch.add_argument("--overtime", action="store_true", help="add the overtimes to the game table (default: periods 1-4)")
     p_fetch.add_argument("--inspect", action="store_true", help="only print the structure of the play-by-play feed")
 
     p_show = sub.add_parser("show", help="print the stored per-period statistics of a game")
     common(p_show)
     p_show.add_argument("--events", action="store_true", help="also list every stored event")
     p_show.add_argument("--stats", action="store_true",
-                        help="print the full statistics of each team in each period, with the advanced ones")
+                        help="print the game table: statistics of each team in each period, with Game Result")
+    p_show.add_argument("--blocks", action="store_true", help="print the statistics as one detailed block per period")
+    p_show.add_argument("--overtime", action="store_true", help="add the overtimes to the game table (default: periods 1-4)")
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
@@ -816,23 +1011,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "show":
             connection = connect(args.db)
             try:
+                stored = connection.execute(
+                    "SELECT 1 FROM games WHERE season_code = ? AND game_code = ?", (season_code, args.game)
+                ).fetchone()
+                if stored is None:
+                    print(
+                        f"Game {args.game} of {season_code} is not stored: 'show' only prints what is already saved.\n"
+                        f"Download it first:  python live_game.py fetch --competition {competition} "
+                        f"--season {args.season} --game {args.game}"
+                    )
+                    return 1
                 print(format_period_table(connection, season_code, args.game))
                 if args.events:
                     print()
                     print(format_events(connection, season_code, args.game)[0] or "No events stored.")
                 if args.stats:
-                    game = connection.execute(
-                        "SELECT * FROM games WHERE season_code = ? AND game_code = ?", (season_code, args.game)
-                    ).fetchone()
-                    if game is None:
-                        print("Game not stored.")
-                    else:
-                        table = team_period_stats(
-                            load_events(connection, season_code, args.game), game["team_a_code"], game["team_b_code"]
-                        )
-                        print(format_team_period_stats(
-                            table, {game["team_a_code"]: game["team_a_name"], game["team_b_code"]: game["team_b_name"]}
-                        ))
+                    print_game_table(connection, season_code, args.game, args.overtime)
+                if args.blocks:
+                    print_team_stats(connection, season_code, args.game)
             finally:
                 connection.close()
             return 0
@@ -842,8 +1038,18 @@ def main(argv: list[str] | None = None) -> int:
         interval = max(args.watch, MIN_WATCH_SECONDS) if args.watch else 0
         last_idx = -1  # with --watch only the events that are new since the previous download are listed
         while True:
-            report = collect_game(season_code, args.game, args.db, keep_raw=not args.no_raw)
+            report = collect_game(season_code, args.game, args.db, keep_raw=not args.no_raw,
+                                  include_overtime=args.overtime)
             last_idx = print_report(report, args.db, show_events=not args.no_events, after_idx=last_idx)
+            if args.stats or args.blocks:
+                connection = connect(args.db)
+                try:
+                    if args.stats:
+                        print_game_table(connection, season_code, args.game, args.overtime)
+                    if args.blocks:
+                        print_team_stats(connection, season_code, args.game)
+                finally:
+                    connection.close()
             if not interval or not report["live"]:
                 if interval:
                     print("The game is not live any more: stopping.")
