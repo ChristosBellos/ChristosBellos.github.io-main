@@ -1038,8 +1038,9 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stdout)
-    season_code = season_code_for(args.competition, args.season)
-    competition = competition_of(season_code)
+    if args.command != "rebuild":  # rebuild works on every stored game: it has no season or competition
+        season_code = season_code_for(args.competition, args.season)
+        competition = competition_of(season_code)
 
     try:
         if args.command == "list":

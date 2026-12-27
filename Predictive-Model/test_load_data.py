@@ -100,6 +100,32 @@ class LoadDataTests(unittest.TestCase):
         self.assertIn("E2025", text)
 
 
+class CommandLineTests(unittest.TestCase):
+    def test_rebuild_command_runs_without_season_or_competition(self) -> None:
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "live_games.db"
+            lg.collect_game("E2026", 48, db, fetcher=feed_with_home("OLY", "Olympiacos"))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = lg.main(["rebuild", "--db", str(db)])
+            self.assertEqual(code, 0)
+            self.assertIn("Rebuilt the game table of 1 games (8 rows)", out.getvalue())
+
+    def test_every_command_parses_its_own_arguments(self) -> None:
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as folder:
+            db = str(Path(folder) / "x.db")
+            for argv in (["show", "--season", "2026", "--game", "1", "--db", db],
+                         ["rebuild", "--db", db]):
+                with contextlib.redirect_stdout(io.StringIO()):
+                    lg.main(argv)  # must not raise
+
+
 class MigrationTests(unittest.TestCase):
     def test_an_old_database_gets_the_version_column_and_rebuild_rewrites_it(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
