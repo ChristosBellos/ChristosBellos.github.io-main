@@ -233,6 +233,11 @@ class GameTableTests(unittest.TestCase):
         self.assertEqual(list(rows[0])[-1], "Game Result")  # last column
         self.assertEqual(rows[3]["PTS"], 4)  # OLY quarter 4: 3FGM + FTM
         self.assertEqual(rows[0]["Home"], 1)
+        # percentages are on the 0-100 scale: OLY quarter 1 is 1 of 1 from the field
+        self.assertAlmostEqual(rows[0]["FG%"], 100.0)
+        self.assertAlmostEqual(rows[0]["TS%"], 100.0)
+        self.assertIsNone(rows[0]["3P%"])  # no three-point attempt: still empty, not 0
+        self.assertAlmostEqual(rows[0]["ORtg"], 208.3333, places=3)  # ratings are not rescaled
         self.assertEqual(len(stored), 8)
         self.assertEqual(stored[0], ("OLY", 1, 1, 2.0))
 

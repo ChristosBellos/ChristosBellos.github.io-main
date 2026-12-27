@@ -562,6 +562,8 @@ def game_table_rows(
     Columns: Game Code, Team, Home (1 = home team), Period, every statistic of ``TEAM_STAT_LAYOUT``
     and, last, Game Result (1 = home team won, 0 = visitors won, the same value on every row).
     Computed only from the stored play-by-play events. Home team first, then the visitors.
+    The percentage columns (FG%, 2P%, 3P%, FT%, TS%, eFG%, ORB%, DRB%, TRB%, AST%, TOV%, STL%, BLK%)
+    are on the 0-100 scale (75.0 = 75%); ``team_period_stats`` itself still returns fractions.
     """
     game = connection.execute(
         "SELECT * FROM games WHERE season_code = ? AND game_code = ?", (season_code, game_code)
@@ -580,8 +582,10 @@ def game_table_rows(
             continue
         for team, stats in per_team.items():
             row: dict[str, Any] = {"Game Code": game_code, "Team": team, "Home": int(team == home), "Period": period}
-            for key, label, _ in TEAM_STAT_LAYOUT:
-                row[label] = stats[key]
+            for key, label, kind in TEAM_STAT_LAYOUT:
+                value = stats[key]
+                # shares (FG%, TS%, ORB%...) are in the 0-100 scale in this table; ratings stay per 100 possessions
+                row[label] = value * 100 if kind == "p" and value is not None else value
             row["Game Result"] = result
             rows.append(row)
     rows.sort(key=lambda row: (-row["Home"], row["Period"]))
