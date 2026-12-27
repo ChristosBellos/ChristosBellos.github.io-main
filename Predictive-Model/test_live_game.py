@@ -229,7 +229,8 @@ class GameTableTests(unittest.TestCase):
         self.assertEqual(len(rows), 8)
         self.assertEqual([(r["Team"], r["Period"]) for r in rows],
                          [("OLY", 1), ("OLY", 2), ("OLY", 3), ("OLY", 4), ("MAD", 1), ("MAD", 2), ("MAD", 3), ("MAD", 4)])
-        self.assertEqual({r["Game Result"] for r in rows}, {1})  # OLY is at home and won 8-5
+        # Game Result belongs to the team of each row: OLY won 8-5, so its rows are 1 and MAD's rows are 0
+        self.assertEqual([r["Game Result"] for r in rows], [1, 1, 1, 1, 0, 0, 0, 0])
         self.assertEqual(list(rows[0])[-1], "Game Result")  # last column
         self.assertEqual(rows[3]["PTS"], 4)  # OLY quarter 4: 3FGM + FTM
         self.assertEqual(rows[0]["Home"], 1)
@@ -241,11 +242,11 @@ class GameTableTests(unittest.TestCase):
         self.assertEqual(len(stored), 8)
         self.assertEqual(stored[0], ("OLY", 1, 1, 2.0))
 
-    def test_visitors_win_gives_zero_when_the_other_team_is_home(self) -> None:
+    def test_game_result_does_not_depend_on_who_is_at_home(self) -> None:
         rows, source, _, _ = self.rows(feed_with_home("MAD", "Real Madrid"))
         self.assertEqual(source, "feed")
-        self.assertEqual({r["Game Result"] for r in rows}, {0})  # MAD at home, OLY (visitors) won
-        self.assertEqual(rows[0]["Team"], "MAD")
+        self.assertEqual(rows[0]["Team"], "MAD")  # MAD at home: first rows
+        self.assertEqual({(r["Team"], r["Game Result"]) for r in rows}, {("MAD", 0), ("OLY", 1)})  # OLY still won
 
     def test_home_is_matched_by_name_and_otherwise_assumed(self) -> None:
         rows, source, _, _ = self.rows(feed_with_home("XYZ", "Real Madrid Baloncesto"))
@@ -261,7 +262,8 @@ class GameTableTests(unittest.TestCase):
         fetcher = feed_with_home("OLY", "Olympiacos", overtime=True)
         rows, _, _, _ = self.rows(fetcher)
         self.assertEqual(len(rows), 8)
-        self.assertEqual({r["Game Result"] for r in rows}, {0})  # 8-10 after the overtime: the visitors won
+        # 8-10 after the overtime: MAD won, whatever the periods 1-4 looked like
+        self.assertEqual({(r["Team"], r["Game Result"]) for r in rows}, {("OLY", 0), ("MAD", 1)})
         rows, _, _, _ = self.rows(fetcher, include_overtime=True)
         self.assertEqual(len(rows), 10)
         self.assertEqual(sorted({r["Period"] for r in rows}), [1, 2, 3, 4, 5])

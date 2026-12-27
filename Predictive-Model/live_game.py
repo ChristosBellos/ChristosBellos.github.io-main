@@ -543,12 +543,12 @@ def find_home_code(
     return code_a, "assumed"
 
 
-def game_result_value(game: sqlite3.Row, home_code: str) -> int | None:
-    """1 when the home team won, 0 when the visitors won; ``None`` while the game is live or tied."""
+def game_result_value(game: sqlite3.Row, team_code: str) -> int | None:
+    """1 when this team won the game, 0 when it lost; ``None`` while the game is live or ended level."""
     if game["live"] or game["score_a"] is None or game["score_b"] is None or game["score_a"] == game["score_b"]:
         return None
     winner = game["team_a_code"] if game["score_a"] > game["score_b"] else game["team_b_code"]
-    return 1 if winner == home_code else 0
+    return 1 if team_code == winner else 0
 
 
 def game_table_rows(
@@ -560,7 +560,8 @@ def game_table_rows(
     """The rows of the game table (one per team and period) and the source of the home team.
 
     Columns: Game Code, Team, Home (1 = home team), Period, every statistic of ``TEAM_STAT_LAYOUT``
-    and, last, Game Result (1 = home team won, 0 = visitors won, the same value on every row).
+    and, last, Game Result: 1 if the team of the row won the game, 0 if it lost (so each game has
+    one winning and one losing team, whoever played at home).
     Computed only from the stored play-by-play events. Home team first, then the visitors.
     The percentage columns (FG%, 2P%, 3P%, FT%, TS%, eFG%, ORB%, DRB%, TRB%, AST%, TOV%, STL%, BLK%)
     are on the 0-100 scale (75.0 = 75%); ``team_period_stats`` itself still returns fractions.
@@ -575,7 +576,6 @@ def game_table_rows(
     ).fetchone()
     home, source = (side["home_code"], side["source"]) if side else (game["team_a_code"], "assumed")
     table = team_period_stats(load_events(connection, season_code, game_code), game["team_a_code"], game["team_b_code"])
-    result = game_result_value(game, home)
     rows: list[dict[str, Any]] = []
     for period, per_team in table.items():
         if period == 0 or (period not in DATASET_PERIODS and not include_overtime):
@@ -586,7 +586,7 @@ def game_table_rows(
                 value = stats[key]
                 # shares (FG%, TS%, ORB%...) are in the 0-100 scale in this table; ratings stay per 100 possessions
                 row[label] = value * 100 if kind == "p" and value is not None else value
-            row["Game Result"] = result
+            row["Game Result"] = game_result_value(game, team)  # of THIS row's team
             rows.append(row)
     rows.sort(key=lambda row: (-row["Home"], row["Period"]))
     return rows, source
@@ -876,7 +876,7 @@ def print_game_table(
     rows, source = game_table_rows(connection, season_code, game_code, include_overtime)
     print("\nGame table (one row per team and period, from the play-by-play events only):")
     print(format_game_table(rows))
-    if rows and rows[0]["Game Result"] is None:
+    if rows and all(row["Game Result"] is None for row in rows):
         print("Game Result is empty: the game is still live (or ended level), so there is no winner yet.")
     if source == "assumed":
         print("Note: the home team could not be confirmed from the games feed; team A of the play-by-play is taken as home.")
