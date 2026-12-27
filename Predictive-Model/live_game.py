@@ -10,6 +10,7 @@ Examples (run from the project folder)::
     python live_game.py fetch --season 2026 --game 48 --watch 20   # repeat every 20 s until the game ends
     python live_game.py show  --season 2026 --game 48           # print what is stored (--events: every event, --stats: game table)
     python live_game.py fetch --season 2026 --game 48 --stats   # also print the game table (team x period) with Game Result
+    python live_game.py rebuild                                 # rewrite all stored game tables (no download)
     python live_game.py fetch --season 2026 --game 48 --inspect # print the raw structure (to check the feed)
 
 Use ``--competition U`` for the Eurocup (default ``E`` = Euroleague).
@@ -502,6 +503,9 @@ def format_team_period_stats(
 # ---------------------------------------------------------------- the table of one game (team x period)
 
 DATASET_PERIODS = (1, 2, 3, 4)  # overtimes are added only on request
+# Version of what the rows of game_period_table mean (percentages 0-100, Game Result of the row's team).
+# Rows saved by earlier versions of this script have no version: ``rebuild`` rewrites them.
+TABLE_VERSION = 2
 
 
 def find_home_code(
@@ -601,9 +605,10 @@ def save_game_table(
     with connection:
         connection.execute("DELETE FROM game_period_table WHERE season_code = ? AND game_code = ?", (season_code, game_code))
         connection.executemany(
-            f"INSERT INTO game_period_table (season_code, game_code, team_code, home, period, {', '.join(keys)}, game_result)"
-            f" VALUES (?, ?, ?, ?, ?, {', '.join('?' * len(keys))}, ?)",
-            [(season_code, game_code, r["Team"], r["Home"], r["Period"], *[r[label] for label in labels], r["Game Result"])
+            f"INSERT INTO game_period_table (season_code, game_code, team_code, home, period, {', '.join(keys)},"
+            f" game_result, table_version) VALUES (?, ?, ?, ?, ?, {', '.join('?' * len(keys))}, ?, ?)",
+            [(season_code, game_code, r["Team"], r["Home"], r["Period"], *[r[label] for label in labels],
+              r["Game Result"], TABLE_VERSION)
              for r in rows],
         )
 
@@ -673,9 +678,13 @@ def connect(db_path: Path | str | None = None) -> sqlite3.Connection:
     connection.execute(
         "CREATE TABLE IF NOT EXISTS game_period_table ("
         "season_code TEXT NOT NULL, game_code INTEGER NOT NULL, team_code TEXT NOT NULL, home INTEGER NOT NULL, "
-        f"period INTEGER NOT NULL, {stat_columns}, game_result INTEGER, "
+        f"period INTEGER NOT NULL, {stat_columns}, game_result INTEGER, table_version INTEGER, "
         "PRIMARY KEY (season_code, game_code, team_code, period))"
     )
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(game_period_table)")}
+    if "table_version" not in columns:  # a database made by an earlier version of this script
+        connection.execute("ALTER TABLE game_period_table ADD COLUMN table_version INTEGER")
+    connection.commit()
     return connection
 
 
@@ -858,6 +867,26 @@ def format_events(
     return "\n".join(lines), len(rows), rows[-1]["idx"]
 
 
+def rebuild_tables(db_path: Path | str | None = None, include_overtime: bool = False) -> dict[str, int]:
+    """Recompute the game table of EVERY stored game from its stored events (no download).
+
+    Needed once after an update of this script that changes what the table holds: the games stay,
+    their rows are rewritten in the current form.
+    """
+    connection = connect(db_path)
+    games = rows_written = assumed = 0
+    try:
+        for game in connection.execute("SELECT season_code, game_code FROM games ORDER BY season_code, game_code").fetchall():
+            rows, source = game_table_rows(connection, game["season_code"], game["game_code"], include_overtime)
+            save_game_table(connection, game["season_code"], game["game_code"], rows)
+            games += 1
+            rows_written += len(rows)
+            assumed += int(source == "assumed")
+    finally:
+        connection.close()
+    return {"games": games, "rows": rows_written, "home_assumed": assumed}
+
+
 def print_team_stats(connection: sqlite3.Connection, season_code: str, game_code: int) -> None:
     """The statistics of each team in each period as detailed blocks (one block per period)."""
     game = connection.execute(
@@ -995,6 +1024,10 @@ def main(argv: list[str] | None = None) -> int:
     p_fetch.add_argument("--overtime", action="store_true", help="add the overtimes to the game table (default: periods 1-4)")
     p_fetch.add_argument("--inspect", action="store_true", help="only print the structure of the play-by-play feed")
 
+    p_rebuild = sub.add_parser("rebuild", help="rewrite the game tables of all stored games from their events (no download)")
+    p_rebuild.add_argument("--db", default=None, help=f"database file (default {DEFAULT_DB})")
+    p_rebuild.add_argument("--overtime", action="store_true", help="include the overtimes in the tables (default: periods 1-4)")
+
     p_show = sub.add_parser("show", help="print the stored per-period statistics of a game")
     common(p_show)
     p_show.add_argument("--events", action="store_true", help="also list every stored event")
@@ -1011,6 +1044,13 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "list":
             list_games(competition, season_code, args.round, args.date)
+            return 0
+        if args.command == "rebuild":
+            report = rebuild_tables(args.db, args.overtime)
+            print(f"Rebuilt the game table of {report['games']} games ({report['rows']} rows).")
+            if report["home_assumed"]:
+                print(f"{report['home_assumed']} games have no confirmed home team: team A is taken as home "
+                      "(only the Home column and the order of the rows are affected; run fetch again to confirm it).")
             return 0
         if args.command == "show":
             connection = connect(args.db)
