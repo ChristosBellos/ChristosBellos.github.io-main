@@ -1,12 +1,12 @@
 ﻿**********************
 Windows PowerShell transcript start
-Start time: 20261223100438
+Start time: 20261230220120
 Username: CHRISTOS_BELLOS\xrist
 RunAs User: CHRISTOS_BELLOS\xrist
 Configuration Name: 
 Machine: CHRISTOS_BELLOS (Microsoft Windows NT 10.0.26300.0)
-Host Application: powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\xrist\ChristosBellos.github.io\ChristosBellos.github.io-main\refresh.ps1 -Publish
-Process ID: 11464
+Host Application: powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Users\xrist\OneDrive\Desktop\stats.thesixthman\ChristosBellos.github.io-main\ChristosBellos.github.io-main\refresh.ps1 -Publish
+Process ID: 24704
 PSVersion: 5.1.26100.10248
 PSEdition: Desktop
 PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.10248
@@ -16,34 +16,36 @@ WSManStackVersion: 3.0
 PSRemotingProtocolVersion: 2.3
 SerializationVersion: 1.1.0.1
 **********************
-FAIL  Serbian KLS: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 (1 ημ. πριν)).
-FAIL  Slovenian SKL: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 (1 ημ. πριν)).
-FAIL  Bosnian BiH Liga: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 (1 ημ. πριν)).
-FAIL  Montenegrin Prva A Liga: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 (1 ημ. πριν)).
-FAIL  Polish OBL: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 (1 ημ. πριν)).
-FAIL  Bulgarian NBL: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 (1 ημ. πριν)).
-FAIL  Latvian LBL: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 (1 ημ. πριν)).
-FAIL  Romanian Divizia A: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 (1 ημ. πριν)).
-FAIL  British BBL: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (δεν υπάρχουν αποθηκευμένα δεδομένα).
-FAIL  Estonian-Latvian Basketball League: Η σελίδα απάντησε χωρίς πίνακα στατιστικών.
-      Διατηρήθηκαν τα παλιά νούμερα (αποθηκευμένα δεδομένα από 2026-12-21 (1 ημ. πριν)).
+Creating virtual environment in .venv ...
 
-Γραμμές στατιστικών που αποθηκεύτηκαν: 66
-Πρόγραμμα αγώνων: 9 ημέρες διαβάστηκαν, 0 εγχώριοι αγώνες, 3 ημέρες απέτυχαν (θα ξαναδοκιμαστούν)
-ΠΡΟΣΟΧΗ: το πρόγραμμα σταμάτησε νωρίς μετά από συνεχόμενες αποτυχίες· απομένουν 6 ημέρες. Η RealGM μπλοκάρει; Δες REALGM
-_BROWSER=1.
-Αντίπαλοι που αποθηκεύτηκαν (Ευρώπη και εγχώρια): 3378
-Νέοι αγώνες στο αρχείο αγώνων: {'euroleague': 0, 'eurocup': 1}
-Γραμμές με ratings: 516, με πόντους αντιπάλου: 92 (Ευρώπη) + 121 (εγχώρια)
+Installing packages ...
+
+      KK Borac Cacak aba (0/26 games known)
+      Krka Novo Mesto aba (0/26 games known)
+      KK Zadar aba (0/27 games known)
+      Studentski Centar Podgorica aba (0/26 games known)
+      Valencia Basket acb (0/43 games known)
+      Real Madrid acb (0/37 games known)
+      Baskonia acb (0/37 games known)
+      Rio Breogan acb (0/34 games known)
+      UCAM Murcia CB acb (0/37 games known)
+      Barca acb (0/44 games known)
+      Siblo San Pablo Burgos acb (0/34 games known)
+      Lenovo Tenerife acb (0/40 games known)
+      Unicaja acb (0/34 games known)
+      MoraBanc Andorra acb (0/34 games known)
+      Casademont Zaragoza acb (0/34 games known)
+      BAXI Manresa acb (0/34 games known)
+      CB Girona acb (0/34 games known)
+      Joventut Badalona acb (0/40 games known)
+      Bilbao Basket acb (0/36 games known)
+      Forca Lleida CE acb (0/34 games known)
+      CB Granada acb (0/34 games known)
+      Dreamland Gran Canaria acb (0/34 games known)
+      Olympiacos greek_a1 (0/33 games known)
+      Panathinaikos greek_a1 (0/33 games known)
+      Maroussi BC greek_a1 (0/24 games known)
+      PAOK BC greek_a1 (0/28 games known)
 Το site ενημερώθηκε: stats-data.json
 
 Some competitions could not be read. Their stored numbers were kept; see the FAIL lines above.
@@ -54,5 +56,5 @@ Some competitions could not be read. Their stored numbers were kept; see the FAI
 Published to origin.
 **********************
 Windows PowerShell transcript end
-End time: 20261223105053
+End time: 20261230220416
 **********************
