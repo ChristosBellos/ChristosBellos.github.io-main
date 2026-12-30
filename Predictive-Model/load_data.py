@@ -16,7 +16,8 @@ Use it from another file or a notebook::
 
 or look at what is stored::
 
-    python load_data.py
+    python load_data.py --summary      # only counts: file size, games per season (quick, nothing is loaded)
+    python load_data.py                # loads the table and shows its first rows
 
 One row = one team in one period of one game (8 rows per game). Columns:
 
@@ -102,6 +103,9 @@ def load_game_table(
         )
     finally:
         connection.close()
+    if frame.empty:
+        warnings.warn(f"No games are stored in {path}. If your games are in another copy of the project, "
+                      "copy that live_games.db here or pass its path: load_game_table(db_path=...).", stacklevel=2)
 
     frame["Game ID"] = frame["Season Code"] + "-" + frame["Game Code"].astype(str)
     skipped: dict[str, list[str]] = {}
@@ -139,6 +143,75 @@ def load_game_table(
     return frame
 
 
+def database_summary(db_path: Path | str | None = None) -> dict:
+    """What the database holds, WITHOUT loading the data: file size, games per season, tables, raw JSON size.
+
+    Opens the file read-only and only counts, so it is quick even when the file is large. If the file
+    is missing or empty, the result says so.
+    """
+    path = Path(db_path) if db_path else DEFAULT_DB
+    summary: dict = {"path": str(path), "exists": path.exists(), "size_mb": None, "games": 0, "seasons": {}}
+    if not path.exists():
+        return summary
+    summary["size_mb"] = round(path.stat().st_size / 1_048_576, 1)
+    connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        tables = {row["name"] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        if "games" not in tables:
+            return summary
+        for row in connection.execute(
+            "SELECT season_code, COUNT(*) AS games, SUM(live) AS live FROM games GROUP BY season_code ORDER BY season_code"
+        ):
+            summary["seasons"][row["season_code"]] = {"games": row["games"], "live": int(row["live"] or 0)}
+        summary["games"] = sum(item["games"] for item in summary["seasons"].values())
+        if "pbp_events" in tables:
+            summary["events"] = connection.execute("SELECT COUNT(*) FROM pbp_events").fetchone()[0]
+        if "raw_payloads" in tables:
+            summary["raw_payloads_mb"] = round(
+                connection.execute("SELECT COALESCE(SUM(LENGTH(payload)), 0) FROM raw_payloads").fetchone()[0] / 1_048_576, 1
+            )
+        if "game_period_table" in tables:
+            columns = {row["name"] for row in connection.execute("PRAGMA table_info(game_period_table)")}
+            version = "table_version" if "table_version" in columns else "NULL"
+            summary["tables_by_version"] = {
+                (row["v"] if row["v"] is not None else "old"): row["n"]
+                for row in connection.execute(
+                    f"SELECT {version} AS v, COUNT(DISTINCT season_code || '-' || game_code) AS n "
+                    "FROM game_period_table GROUP BY v"
+                )
+            }
+            summary["games_with_overtime_rows"] = connection.execute(
+                "SELECT COUNT(DISTINCT season_code || '-' || game_code) FROM game_period_table WHERE period > 4"
+            ).fetchone()[0]
+    finally:
+        connection.close()
+    return summary
+
+
+def format_summary(summary: dict) -> str:
+    """The result of ``database_summary`` as text."""
+    if not summary["exists"]:
+        return f"No database file at {summary['path']}."
+    lines = [f"Database: {summary['path']}", f"File size: {summary['size_mb']} MB"]
+    if not summary["games"]:
+        lines.append("No games stored (the file is empty, or it is a cloud-only OneDrive copy: "
+                     "right-click it and choose 'Always keep on this device').")
+        return "\n".join(lines)
+    lines.append(f"Games stored: {summary['games']}")
+    for season, item in summary["seasons"].items():
+        lines.append(f"  {season}: {item['games']} games" + (f" ({item['live']} still marked live)" if item["live"] else ""))
+    if "events" in summary:
+        lines.append(f"Play-by-play events: {summary['events']}")
+    if "raw_payloads_mb" in summary:
+        lines.append(f"Raw JSON copies: {summary['raw_payloads_mb']} MB of the file")
+    if "tables_by_version" in summary:
+        lines.append(f"Games with a game table, by version: {summary['tables_by_version']}  (current = {TABLE_VERSION}; "
+                     "'old' = run: python live_game.py rebuild)")
+        lines.append(f"Games with overtime rows in the table: {summary['games_with_overtime_rows']}")
+    return "\n".join(lines)
+
+
 def describe(frame: pd.DataFrame) -> str:
     """A short summary of what a loaded table holds."""
     if frame.empty:
@@ -162,8 +235,13 @@ if __name__ == "__main__":
     parser.add_argument("--db", default=None, help=f"database file (default {DEFAULT_DB})")
     parser.add_argument("--season", nargs="*", default=None, help="start years, e.g. 2025 2026 (default: all)")
     parser.add_argument("--competition", nargs="*", default=None, choices=["E", "U"], help="E and/or U (default: both)")
+    parser.add_argument("--summary", action="store_true", help="only count what the database holds (no loading)")
     arguments = parser.parse_args()
+    if arguments.summary:
+        print(format_summary(database_summary(arguments.db)))
+        raise SystemExit(0)
     table = load_game_table(arguments.db, seasons=arguments.season, competitions=arguments.competition)
+    print(f"Database: {Path(arguments.db) if arguments.db else DEFAULT_DB}")
     print(describe(table))
     with pd.option_context("display.width", 250, "display.max_columns", 12):
         print(table.head(8))

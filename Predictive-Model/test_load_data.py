@@ -94,6 +94,21 @@ class LoadDataTests(unittest.TestCase):
         ld.load_game_table(self.db)
         self.assertEqual(before, self.db.read_bytes())
 
+    def test_database_summary_counts_without_loading(self) -> None:
+        info = ld.database_summary(self.db)
+        self.assertTrue(info["exists"])
+        self.assertEqual(info["games"], 3)
+        self.assertEqual(info["seasons"]["E2026"]["games"], 1)
+        self.assertEqual(info["tables_by_version"], {lg.TABLE_VERSION: 3})
+        self.assertEqual(info["games_with_overtime_rows"], 0)
+        self.assertGreater(info["events"], 0)
+        text = ld.format_summary(info)
+        self.assertIn("Games stored: 3", text)
+        self.assertIn("E2025: 1 games", text)
+        missing = ld.database_summary(Path(self.folder.name) / "nope.db")
+        self.assertFalse(missing["exists"])
+        self.assertIn("No database file", ld.format_summary(missing))
+
     def test_summary_text(self) -> None:
         text = ld.describe(ld.load_game_table(self.db))
         self.assertIn("3 games", text)
@@ -124,6 +139,26 @@ class CommandLineTests(unittest.TestCase):
                          ["rebuild", "--db", db]):
                 with contextlib.redirect_stdout(io.StringIO()):
                     lg.main(argv)  # must not raise
+
+
+class EmptyDatabaseTests(unittest.TestCase):
+    def test_an_empty_database_is_announced_not_silent(self) -> None:
+        import contextlib
+        import io
+
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "data" / "live_games.db"
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = lg.main(["rebuild", "--db", str(db)])
+            self.assertEqual(code, 0)
+            self.assertIn("Database:", out.getvalue())
+            self.assertIn("No games are stored", out.getvalue())
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                frame = ld.load_game_table(db)
+            self.assertTrue(frame.empty)
+            self.assertTrue(any("No games are stored" in str(w.message) for w in caught))
 
 
 class MigrationTests(unittest.TestCase):
