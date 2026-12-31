@@ -109,6 +109,15 @@ class LoadDataTests(unittest.TestCase):
         self.assertFalse(missing["exists"])
         self.assertIn("No database file", ld.format_summary(missing))
 
+    def test_column_overview_lists_every_column_with_its_type(self) -> None:
+        frame = ld.load_game_table(self.db)
+        text = ld.column_overview(frame)
+        self.assertEqual(len(text.splitlines()), len(ld.COLUMNS) + 1)
+        for name in ("Game ID", "Period", "FG%", "ORtg", "Game Result"):
+            self.assertIn(name, text)
+        self.assertIn("Int64", text)
+        self.assertTrue("object" in text or " str " in text)  # text columns: Game ID, Team... (name depends on pandas)
+
     def test_summary_text(self) -> None:
         text = ld.describe(ld.load_game_table(self.db))
         self.assertIn("3 games", text)

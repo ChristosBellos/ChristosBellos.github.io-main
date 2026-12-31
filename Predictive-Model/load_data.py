@@ -18,6 +18,7 @@ or look at what is stored::
 
     python load_data.py --summary      # only counts: file size, games per season (quick, nothing is loaded)
     python load_data.py                # loads the table and shows its first rows
+    python load_data.py --columns      # every column with its data type
 
 One row = one team in one period of one game (8 rows per game). Columns:
 
@@ -212,6 +213,22 @@ def format_summary(summary: dict) -> str:
     return "\n".join(lines)
 
 
+def column_overview(frame: pd.DataFrame) -> str:
+    """Every column of the table: its position, name, data type, number of filled values and an example."""
+    if frame.empty:
+        return "No games loaded."
+    width = max(len(str(name)) for name in frame.columns)
+    lines = [f"{'#':>3}  {'column':<{width}}  {'dtype':<8} {'filled':>7}  example"]
+    for position, name in enumerate(frame.columns):
+        column = frame[name]
+        filled = column.notna().sum()
+        example = column.dropna().iloc[0] if filled else ""
+        if isinstance(example, float):
+            example = round(example, 3)
+        lines.append(f"{position:>3}  {name:<{width}}  {str(column.dtype):<8} {filled:>3}/{len(column):<3}  {example}")
+    return "\n".join(lines)
+
+
 def describe(frame: pd.DataFrame) -> str:
     """A short summary of what a loaded table holds."""
     if frame.empty:
@@ -236,12 +253,16 @@ if __name__ == "__main__":
     parser.add_argument("--season", nargs="*", default=None, help="start years, e.g. 2025 2026 (default: all)")
     parser.add_argument("--competition", nargs="*", default=None, choices=["E", "U"], help="E and/or U (default: both)")
     parser.add_argument("--summary", action="store_true", help="only count what the database holds (no loading)")
+    parser.add_argument("--columns", action="store_true", help="print the name and data type of every column")
     arguments = parser.parse_args()
     if arguments.summary:
         print(format_summary(database_summary(arguments.db)))
         raise SystemExit(0)
     table = load_game_table(arguments.db, seasons=arguments.season, competitions=arguments.competition)
     print(f"Database: {Path(arguments.db) if arguments.db else DEFAULT_DB}")
+    if arguments.columns:
+        print(column_overview(table))
+        raise SystemExit(0)
     print(describe(table))
     with pd.option_context("display.width", 250, "display.max_columns", 12):
         print(table.head(8))

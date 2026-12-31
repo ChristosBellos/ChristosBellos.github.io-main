@@ -93,10 +93,15 @@ if ($code -eq 10) {
 if ($Publish) {
     git add stats-data.json data/basketball.db 2>&1 | ForEach-Object { "$_" } | Out-Host
     git diff --cached --quiet
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "No changes to publish."
-    } else {
+    if ($LASTEXITCODE -ne 0) {
         git commit -m ("Update stats " + (Get-Date -Format "yyyy-MM-dd HH:mm")) 2>&1 | ForEach-Object { "$_" } | Out-Host
+    } else {
+        Write-Host "No new changes to commit."
+    }
+    # Publish every commit that is not on GitHub yet, also one left over from an earlier run whose push failed.
+    git fetch origin main 2>&1 | ForEach-Object { "$_" } | Out-Host
+    $ahead = [int]("0" + (git rev-list --count "origin/main..HEAD" 2>$null))
+    if ($ahead -gt 0) {
         # The repository also receives commits made in VS Code: bring them in first, otherwise the push is rejected.
         git pull --rebase --autostash origin main 2>&1 | ForEach-Object { "$_" } | Out-Host
         if ($LASTEXITCODE -ne 0) {
@@ -107,6 +112,8 @@ if ($Publish) {
         git push origin HEAD 2>&1 | ForEach-Object { "$_" } | Out-Host
         if ($LASTEXITCODE -ne 0) { Write-Host "git push failed" -ForegroundColor Red; exit 2 }
         Write-Host "Published to origin." -ForegroundColor Green
+    } else {
+        Write-Host "Nothing to publish."
     }
 } else {
     Write-Host ""
