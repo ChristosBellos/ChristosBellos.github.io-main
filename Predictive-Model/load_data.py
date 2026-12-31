@@ -19,6 +19,13 @@ or look at what is stored::
     python load_data.py --summary      # only counts: file size, games per season (quick, nothing is loaded)
     python load_data.py                # loads the table and shows its first rows
     python load_data.py --columns      # every column with its data type
+    python load_data.py --excel        # save the table as data/live_games.xlsx (or: --excel my_file.xlsx)
+
+To get the table as an Excel file from another file or a notebook (needs openpyxl: pip install openpyxl)::
+
+    from load_data import export_to_excel
+    export_to_excel("games.xlsx")                  # every finished game
+    export_to_excel("games_2026.xlsx", seasons=[2026])
 
 One row = one period of one game, with both teams (4 rows per game). Columns:
 
@@ -153,6 +160,31 @@ def load_game_table(
     return frame
 
 
+def export_to_excel(
+    excel_path: Path | str | None = None,
+    db_path: Path | str | None = None,
+    **options,
+) -> Path:
+    """Save the table of ``load_game_table`` as an .xlsx file and return the path of the file.
+
+    excel_path  where to write; default: next to the database (data/live_games.xlsx). An existing file is replaced.
+    db_path     the database to read (default: data/live_games.db)
+    options     passed to ``load_game_table``: seasons, competitions, finished_only, complete_only, include_overtime
+
+    One sheet named ``games``, the column names in the first row; values that do not exist are empty cells.
+    Read it back anywhere with ``pandas.read_excel("games.xlsx")``. Needs openpyxl.
+    """
+    path = Path(excel_path) if excel_path else DEFAULT_DB.with_suffix(".xlsx")
+    if path.suffix.lower() != ".xlsx":
+        raise ValueError(f"The file name must end in .xlsx: {path}")
+    frame = load_game_table(db_path, **options)
+    if frame.empty:
+        raise ValueError("No games to export: the selection is empty.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_excel(path, sheet_name="games", index=False, engine="openpyxl", freeze_panes=(1, 0))
+    return path
+
+
 def database_summary(db_path: Path | str | None = None) -> dict:
     """What the database holds, WITHOUT loading the data: file size, games per season, tables, raw JSON size.
 
@@ -264,9 +296,16 @@ if __name__ == "__main__":
     parser.add_argument("--competition", nargs="*", default=None, choices=["E", "U"], help="E and/or U (default: both)")
     parser.add_argument("--summary", action="store_true", help="only count what the database holds (no loading)")
     parser.add_argument("--columns", action="store_true", help="print the name and data type of every column")
+    parser.add_argument("--excel", nargs="?", const="", default=None, metavar="FILE",
+                        help="save the table as an .xlsx file (default: data/live_games.xlsx)")
     arguments = parser.parse_args()
     if arguments.summary:
         print(format_summary(database_summary(arguments.db)))
+        raise SystemExit(0)
+    if arguments.excel is not None:
+        saved = export_to_excel(arguments.excel or None, arguments.db,
+                                seasons=arguments.season, competitions=arguments.competition)
+        print(f"Saved: {saved.resolve()}")
         raise SystemExit(0)
     table = load_game_table(arguments.db, seasons=arguments.season, competitions=arguments.competition)
     print(f"Database: {Path(arguments.db) if arguments.db else DEFAULT_DB}")

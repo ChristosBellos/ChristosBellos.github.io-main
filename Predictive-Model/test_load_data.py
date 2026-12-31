@@ -119,6 +119,24 @@ class LoadDataTests(unittest.TestCase):
         self.assertIn("Int64", text)
         self.assertTrue("object" in text or " str " in text)  # text columns: Game ID, Team... (name depends on pandas)
 
+    def test_excel_export_reads_back_the_same_table(self) -> None:
+        try:
+            import openpyxl  # noqa: F401
+        except ImportError:
+            self.skipTest("openpyxl is not installed")
+        import pandas as pd
+
+        target = Path(self.folder.name) / "out" / "games.xlsx"
+        self.assertEqual(ld.export_to_excel(target, self.db), target)
+        back = pd.read_excel(target)
+        frame = ld.load_game_table(self.db)
+        self.assertEqual(list(back.columns), list(frame.columns))
+        pd.testing.assert_frame_equal(back, frame, check_dtype=False)
+        ld.export_to_excel(target, self.db, seasons=[2026])
+        self.assertEqual(len(pd.read_excel(target)), 8)
+        with self.assertRaises(ValueError):
+            ld.export_to_excel(Path(self.folder.name) / "games.csv", self.db)
+
     def test_summary_text(self) -> None:
         text = ld.describe(ld.load_game_table(self.db))
         self.assertIn("3 games", text)
