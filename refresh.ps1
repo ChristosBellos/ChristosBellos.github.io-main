@@ -4,17 +4,31 @@
 #   -SkipLogs   skip the per-game Euroleague/Eurocup download (faster)
 #   -SkipSchedule  skip reading the domestic game schedule
 #   -Only       comma separated league codes, e.g. -Only "greek_a1,euroleague"
+#   -MinHours   do nothing when stats-data.json was already updated less than this many hours ago
+#               (for the "at log on" trigger of the scheduled task, so a restart does not repeat a refresh)
 param(
     [switch]$Publish,
     [switch]$SkipLogs,
     [switch]$SkipSchedule,
-    [string]$Only = ""
+    [string]$Only = "",
+    [int]$MinHours = 0
 )
 
 # "Stop" turned every harmless line a program wrote to stderr (pip notices, log
 # lines) into a fatal error in Windows PowerShell 5.1, so the refresh died early.
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
+if ($MinHours -gt 0) {
+    $siteFile = Join-Path $PSScriptRoot "stats-data.json"
+    if (Test-Path $siteFile) {
+        $ageHours = ((Get-Date) - (Get-Item $siteFile).LastWriteTime).TotalHours
+        if ($ageHours -lt $MinHours) {
+            $note = "{0}  skipped: stats-data.json is {1:N1} h old (limit {2} h)" -f (Get-Date -Format "yyyy-MM-dd HH:mm"), $ageHours, $MinHours
+            Add-Content -Path (Join-Path $PSScriptRoot "refresh-skipped.log") -Value $note
+            exit 0
+        }
+    }
+}
 # Keep a log of every run (also for the scheduled task, whose window closes at once).
 Start-Transcript -Path (Join-Path $PSScriptRoot "refresh.log") -Force | Out-Null
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -62,7 +76,8 @@ $arguments = @("-u", "refresh.py")
 if ($SkipLogs) { $arguments += "--no-logs" }
 if ($SkipSchedule) { $arguments += "--no-schedule" }
 if ($Only) { $arguments += @("--only", $Only) }
-& $venvPython @arguments
+# "| Out-Host" puts the program's own lines (OK / FAIL per league) into refresh.log as well.
+& $venvPython @arguments 2>&1 | ForEach-Object { "$_" } | Out-Host
 $code = $LASTEXITCODE
 
 if ($code -ne 0 -and $code -ne 10) {
@@ -76,13 +91,20 @@ if ($code -eq 10) {
 }
 
 if ($Publish) {
-    git add stats-data.json data/basketball.db
+    git add stats-data.json data/basketball.db 2>&1 | ForEach-Object { "$_" } | Out-Host
     git diff --cached --quiet
     if ($LASTEXITCODE -eq 0) {
         Write-Host "No changes to publish."
     } else {
-        git commit -m ("Update stats " + (Get-Date -Format "yyyy-MM-dd HH:mm"))
-        git push origin HEAD
+        git commit -m ("Update stats " + (Get-Date -Format "yyyy-MM-dd HH:mm")) 2>&1 | ForEach-Object { "$_" } | Out-Host
+        # The repository also receives commits made in VS Code: bring them in first, otherwise the push is rejected.
+        git pull --rebase --autostash origin main 2>&1 | ForEach-Object { "$_" } | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            git rebase --abort 2>&1 | Out-Null
+            Write-Host "git pull failed: the update is committed locally but was NOT published." -ForegroundColor Red
+            exit 2
+        }
+        git push origin HEAD 2>&1 | ForEach-Object { "$_" } | Out-Host
         if ($LASTEXITCODE -ne 0) { Write-Host "git push failed" -ForegroundColor Red; exit 2 }
         Write-Host "Published to origin." -ForegroundColor Green
     }
