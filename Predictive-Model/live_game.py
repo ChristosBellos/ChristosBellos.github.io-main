@@ -463,6 +463,38 @@ def team_period_stats(
     return dict(sorted(result.items()))
 
 
+def team_cumulative_stats(
+    events: list[dict[str, Any]],
+    code_a: str = "",
+    code_b: str = "",
+) -> dict[int, dict[str, dict[str, float | int | None]]]:
+    """Statistics of each team from the start of the game up to the END of each period.
+
+    Same shape as ``team_period_stats`` (without the period ``0``): ``result[2]`` covers periods 1+2,
+    ``result[3]`` periods 1+2+3 and so on. The counters are added up first and the percentages, the
+    possessions and the ratings are computed from those sums (they are not averages of the periods).
+    Only events up to that period are used.
+    """
+    counted, _, _ = derive_period_stats(events)
+    teams = [code for code in (code_a, code_b) if code]
+    if len(teams) < 2:
+        teams = sorted({team for _, team in counted})[:2]
+    if len(teams) < 2:
+        return {}
+    totals = {team: {field: 0 for field in STAT_FIELDS} for team in teams}
+    result: dict[int, dict[str, dict[str, float | int | None]]] = {}
+    for period in sorted({period for period, _ in counted}):
+        for team in teams:
+            for field in STAT_FIELDS:
+                totals[team][field] += counted.get((period, team), {}).get(field, 0)
+        first, second = teams
+        result[period] = {
+            first: _team_line(totals[first], totals[second]),
+            second: _team_line(totals[second], totals[first]),
+        }
+    return result
+
+
 def load_events(connection: sqlite3.Connection, season_code: str, game_code: int) -> list[dict[str, Any]]:
     """The stored play-by-play events of a game, in game order."""
     rows = connection.execute(
@@ -503,9 +535,16 @@ def format_team_period_stats(
 # ---------------------------------------------------------------- the table of one game (team x period)
 
 DATASET_PERIODS = (1, 2, 3, 4)  # overtimes are added only on request
-# Version of what the rows of game_period_table mean (percentages 0-100, Game Result of the row's team).
+# The cumulative statistics (start of the game up to the end of the row's period) have the same names
+# with this ending: PTS_cum, FG%_cum... (database columns: points_cum, fg_pct_cum...).
+CUM_SUFFIX = "_cum"
+TABLE_STAT_LAYOUT: tuple[tuple[str, str, str], ...] = TEAM_STAT_LAYOUT + tuple(
+    (key + CUM_SUFFIX, label + CUM_SUFFIX, kind) for key, label, kind in TEAM_STAT_LAYOUT
+)
+# Version of what the rows of game_period_table mean (percentages 0-100, Game Result of the row's team,
+# per-period and cumulative statistics).
 # Rows saved by earlier versions of this script have no version: ``rebuild`` rewrites them.
-TABLE_VERSION = 2
+TABLE_VERSION = 3
 
 
 def find_home_code(
@@ -564,7 +603,8 @@ def game_table_rows(
     """The rows of the game table (one per team and period) and the source of the home team.
 
     Columns: Game Code, Team, Home (1 = home team), Period, every statistic of ``TEAM_STAT_LAYOUT``
-    and, last, Game Result: 1 if the team of the row won the game, 0 if it lost (so each game has
+    for that period alone, then the same statistics with the ending ``_cum`` for the game so far
+    (periods 1 up to that one) and, last, Game Result: 1 if the team of the row won the game, 0 if it lost (so each game has
     one winning and one losing team, whoever played at home).
     Computed only from the stored play-by-play events. Home team first, then the visitors.
     The percentage columns (FG%, 2P%, 3P%, FT%, TS%, eFG%, ORB%, DRB%, TRB%, AST%, TOV%, STL%, BLK%)
@@ -579,17 +619,20 @@ def game_table_rows(
         "SELECT home_code, source FROM game_sides WHERE season_code = ? AND game_code = ?", (season_code, game_code)
     ).fetchone()
     home, source = (side["home_code"], side["source"]) if side else (game["team_a_code"], "assumed")
-    table = team_period_stats(load_events(connection, season_code, game_code), game["team_a_code"], game["team_b_code"])
+    events = load_events(connection, season_code, game_code)
+    table = team_period_stats(events, game["team_a_code"], game["team_b_code"])
+    cumulative = team_cumulative_stats(events, game["team_a_code"], game["team_b_code"])
     rows: list[dict[str, Any]] = []
     for period, per_team in table.items():
         if period == 0 or (period not in DATASET_PERIODS and not include_overtime):
             continue
         for team, stats in per_team.items():
             row: dict[str, Any] = {"Game Code": game_code, "Team": team, "Home": int(team == home), "Period": period}
-            for key, label, kind in TEAM_STAT_LAYOUT:
-                value = stats[key]
-                # shares (FG%, TS%, ORB%...) are in the 0-100 scale in this table; ratings stay per 100 possessions
-                row[label] = value * 100 if kind == "p" and value is not None else value
+            for suffix, values in (("", stats), (CUM_SUFFIX, cumulative[period][team])):
+                for key, label, kind in TEAM_STAT_LAYOUT:
+                    value = values[key]
+                    # shares (FG%, TS%, ORB%...) are in the 0-100 scale in this table; ratings stay per 100 possessions
+                    row[label + suffix] = value * 100 if kind == "p" and value is not None else value
             row["Game Result"] = game_result_value(game, team)  # of THIS row's team
             rows.append(row)
     rows.sort(key=lambda row: (-row["Home"], row["Period"]))
@@ -600,8 +643,8 @@ def save_game_table(
     connection: sqlite3.Connection, season_code: str, game_code: int, rows: list[dict[str, Any]]
 ) -> None:
     """Keep the table of the game in the database (replaced on every download)."""
-    keys = [key for key, _, _ in TEAM_STAT_LAYOUT]
-    labels = [label for _, label, _ in TEAM_STAT_LAYOUT]
+    keys = [key for key, _, _ in TABLE_STAT_LAYOUT]
+    labels = [label for _, label, _ in TABLE_STAT_LAYOUT]
     with connection:
         connection.execute("DELETE FROM game_period_table WHERE season_code = ? AND game_code = ?", (season_code, game_code))
         connection.executemany(
@@ -631,7 +674,7 @@ def game_dataframe(
 
 
 def format_game_table(rows: list[dict[str, Any]]) -> str:
-    """The game table as text (a pandas DataFrame when pandas is installed)."""
+    """The game table as text: first the statistics of each period alone, then the cumulative ones."""
     if not rows:
         return "No rows: the game has no events yet."
     try:
@@ -640,7 +683,13 @@ def format_game_table(rows: list[dict[str, Any]]) -> str:
         return "\n".join(["\t".join(rows[0])] + ["\t".join("" if v is None else str(v) for v in r.values()) for r in rows])
     frame = pd.DataFrame(rows)
     frame["Game Result"] = frame["Game Result"].astype("Int64")
-    return frame.to_string(index=False, float_format=lambda value: f"{value:.3f}")
+    ids = ["Game Code", "Team", "Home", "Period"]
+    parts = []
+    for title, suffix in (("Each period alone", ""), ("Cumulative: from the start up to the end of the period", CUM_SUFFIX)):
+        columns = ids + [label + suffix for _, label, _ in TEAM_STAT_LAYOUT] + ["Game Result"]
+        text = frame[columns].to_string(index=False, float_format=lambda value: f"{value:.3f}")
+        parts.append(f"-- {title} --\n{text}")
+    return "\n\n".join(parts)
 
 
 def score_check(
@@ -674,7 +723,7 @@ def connect(db_path: Path | str | None = None) -> sqlite3.Connection:
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
     connection.executescript(SCHEMA)
-    stat_columns = ", ".join(f"{key} REAL" for key, _, _ in TEAM_STAT_LAYOUT)
+    stat_columns = ", ".join(f"{key} REAL" for key, _, _ in TABLE_STAT_LAYOUT)
     connection.execute(
         "CREATE TABLE IF NOT EXISTS game_period_table ("
         "season_code TEXT NOT NULL, game_code INTEGER NOT NULL, team_code TEXT NOT NULL, home INTEGER NOT NULL, "
@@ -682,8 +731,12 @@ def connect(db_path: Path | str | None = None) -> sqlite3.Connection:
         "PRIMARY KEY (season_code, game_code, team_code, period))"
     )
     columns = {row[1] for row in connection.execute("PRAGMA table_info(game_period_table)")}
-    if "table_version" not in columns:  # a database made by an earlier version of this script
+    # a database made by an earlier version of this script lacks some columns: add them (empty until rebuild)
+    if "table_version" not in columns:
         connection.execute("ALTER TABLE game_period_table ADD COLUMN table_version INTEGER")
+    for key, _, _ in TABLE_STAT_LAYOUT:
+        if key not in columns:
+            connection.execute(f"ALTER TABLE game_period_table ADD COLUMN {key} REAL")
     connection.commit()
     return connection
 
@@ -867,7 +920,26 @@ def format_events(
     return "\n".join(lines), len(rows), rows[-1]["idx"]
 
 
-def rebuild_tables(db_path: Path | str | None = None, include_overtime: bool = False) -> dict[str, int]:
+def cumulative_score_matches(
+    connection: sqlite3.Connection, season_code: str, game_code: int, rows: list[dict[str, Any]]
+) -> bool:
+    """True when PTS_cum of every row equals the running score of the play-by-play at the end of that period."""
+    game = connection.execute(
+        "SELECT team_a_code, team_b_code FROM games WHERE season_code = ? AND game_code = ?", (season_code, game_code)
+    ).fetchone()
+    shown: dict[tuple[int, str], int] = {}
+    for row in connection.execute(
+        "SELECT period, score_a, score_b FROM period_scores WHERE season_code = ? AND game_code = ?",
+        (season_code, game_code),
+    ):
+        shown[row["period"], game["team_a_code"]] = row["score_a"]
+        shown[row["period"], game["team_b_code"]] = row["score_b"]
+    return all(
+        row["PTS" + CUM_SUFFIX] == shown.get((row["Period"], row["Team"]), row["PTS" + CUM_SUFFIX]) for row in rows
+    )
+
+
+def rebuild_tables(db_path: Path | str | None = None, include_overtime: bool = False) -> dict[str, Any]:
     """Recompute the game table of EVERY stored game from its stored events (no download).
 
     Needed once after an update of this script that changes what the table holds: the games stay,
@@ -875,6 +947,7 @@ def rebuild_tables(db_path: Path | str | None = None, include_overtime: bool = F
     """
     connection = connect(db_path)
     games = rows_written = assumed = 0
+    mismatched: list[str] = []
     try:
         for game in connection.execute("SELECT season_code, game_code FROM games ORDER BY season_code, game_code").fetchall():
             rows, source = game_table_rows(connection, game["season_code"], game["game_code"], include_overtime)
@@ -882,9 +955,11 @@ def rebuild_tables(db_path: Path | str | None = None, include_overtime: bool = F
             games += 1
             rows_written += len(rows)
             assumed += int(source == "assumed")
+            if not cumulative_score_matches(connection, game["season_code"], game["game_code"], rows):
+                mismatched.append(f"{game['season_code']}-{game['game_code']}")
     finally:
         connection.close()
-    return {"games": games, "rows": rows_written, "home_assumed": assumed}
+    return {"games": games, "rows": rows_written, "home_assumed": assumed, "score_mismatch": mismatched}
 
 
 def print_team_stats(connection: sqlite3.Connection, season_code: str, game_code: int) -> None:
@@ -1047,8 +1122,17 @@ def main(argv: list[str] | None = None) -> int:
             list_games(competition, season_code, args.round, args.date)
             return 0
         if args.command == "rebuild":
+            print(f"Database: {Path(args.db) if args.db else DEFAULT_DB}")
             report = rebuild_tables(args.db, args.overtime)
+            if not report["games"]:
+                print("No games are stored in this database: check the path (--db).")
+                return 0
             print(f"Rebuilt the game table of {report['games']} games ({report['rows']} rows).")
+            if report["score_mismatch"]:
+                print(f"WARNING: in {len(report['score_mismatch'])} games PTS_cum differs from the score of the "
+                      f"play-by-play at the end of some period: {', '.join(report['score_mismatch'])}")
+            else:
+                print("Check: PTS_cum matches the score of the play-by-play at the end of every period.")
             if report["home_assumed"]:
                 print(f"{report['home_assumed']} games have no confirmed home team: team A is taken as home "
                       "(only the Home column and the order of the rows are affected; run fetch again to confirm it).")

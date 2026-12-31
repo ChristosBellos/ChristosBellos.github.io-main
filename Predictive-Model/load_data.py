@@ -27,7 +27,9 @@ One row = one team in one period of one game (8 rows per game). Columns:
   When you split the data into training and test sets, split by ``Game ID``, never by row:
   the 8 rows of a game belong together.
 * ``Team``, ``Home`` (1 = home team), ``Period``
-* the statistics (PTS, REB, ... FG%, ... TS%, ... ORtg, DRtg); percentages are on the 0-100 scale
+* the statistics of that period alone (PTS, REB, ... FG%, ... TS%, ... ORtg, DRtg); percentages are on the 0-100 scale
+* the same statistics from the start of the game up to the end of that period, with the ending ``_cum``
+  (PTS_cum, FG%_cum, ORtg_cum...). Percentages and ratings are computed from the summed counts.
 * ``Game Result``: 1 if the team of the row won the game, 0 if it lost (always the last column)
 """
 
@@ -40,10 +42,10 @@ from typing import Iterable
 
 import pandas as pd
 
-from live_game import DEFAULT_DB, TABLE_VERSION, TEAM_STAT_LAYOUT
+from live_game import DEFAULT_DB, TABLE_STAT_LAYOUT, TABLE_VERSION
 
 ID_COLUMNS = ["Game ID", "Season Code", "Competition", "Game Code", "Team", "Home", "Period"]
-STAT_COLUMNS = [label for _, label, _ in TEAM_STAT_LAYOUT]
+STAT_COLUMNS = [label for _, label, _ in TABLE_STAT_LAYOUT]
 COLUMNS = ID_COLUMNS + STAT_COLUMNS + ["Game Result"]
 PERIODS_PER_GAME = 4  # a complete game has this many periods (overtimes are not counted)
 
@@ -86,12 +88,12 @@ def load_game_table(
         columns = {row["name"] for row in connection.execute("PRAGMA table_info(game_period_table)")}
         if not columns:
             raise RuntimeError("The database has no game tables yet: download a game with live_game.py fetch.")
-        if "table_version" not in columns:
+        if "table_version" not in columns or any(key not in columns for key, _, _ in TABLE_STAT_LAYOUT):
             raise RuntimeError(
                 "The database was made by an older live_game.py. Run:  python live_game.py rebuild  "
                 "(no download needed) and load again."
             )
-        stats_sql = ", ".join(f"t.{key} AS [{label}]" for key, label, _ in TEAM_STAT_LAYOUT)
+        stats_sql = ", ".join(f"t.{key} AS [{label}]" for key, label, _ in TABLE_STAT_LAYOUT)
         frame = pd.read_sql_query(
             f"""
             SELECT t.season_code AS [Season Code], g.competition AS [Competition], t.game_code AS [Game Code],

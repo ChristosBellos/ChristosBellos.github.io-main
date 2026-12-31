@@ -291,6 +291,51 @@ class GameTableTests(unittest.TestCase):
         self.assertIn("Game Result", text)
 
 
+class CumulativeTests(unittest.TestCase):
+    def rows(self, **options):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "live_games.db"
+            lg.collect_game("E2026", 48, db, fetcher=feed_with_home("OLY", "Olympiacos", overtime=True), **options)
+            connection = lg.connect(db)
+            try:
+                return lg.game_table_rows(connection, "E2026", 48, options.get("include_overtime", False))[0]
+            finally:
+                connection.close()
+
+    def test_running_totals_match_the_score_of_the_feed(self) -> None:
+        rows = {(r["Team"], r["Period"]): r for r in self.rows(include_overtime=True)}
+        # score at the end of each period in full_game(overtime=True)
+        for period, (oly, mad) in {1: (2, 3), 2: (4, 3), 3: (4, 5), 4: (8, 5), 5: (8, 10)}.items():
+            self.assertEqual((rows["OLY", period]["PTS_cum"], rows["MAD", period]["PTS_cum"]), (oly, mad))
+
+    def test_first_period_equals_itself_and_ratios_come_from_sums(self) -> None:
+        rows = {(r["Team"], r["Period"]): r for r in self.rows()}
+        first = rows["OLY", 1]
+        for _, label, _ in lg.TEAM_STAT_LAYOUT:
+            self.assertEqual(first[label], first[label + "_cum"], label)
+        third = rows["MAD", 3]  # MAD: 1/1 three-pointers in Q1, 1/1 two-pointers in Q3
+        self.assertEqual((third["FGM_cum"], third["FGA_cum"], third["PTS_cum"]), (2, 2, 5))
+        self.assertAlmostEqual(third["eFG%_cum"], 125.0)
+        self.assertEqual(list(third)[-1], "Game Result")
+
+    def test_rebuild_reports_games_whose_totals_differ_from_the_feed_score(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "live_games.db"
+            lg.collect_game("E2026", 48, db, fetcher=feed_with_home("OLY", "Olympiacos"))
+            self.assertEqual(lg.rebuild_tables(db)["score_mismatch"], [])
+            connection = lg.connect(db)
+            with connection:
+                connection.execute("UPDATE period_scores SET score_a = 99 WHERE period = 2")
+            connection.close()
+            self.assertEqual(lg.rebuild_tables(db)["score_mismatch"], ["E2026-48"])
+
+    def test_later_periods_do_not_leak_backwards(self) -> None:
+        full = lg.parse_pbp(full_game(overtime=True))[1]
+        until_q2 = [e for e in full if e["period"] <= 2]
+        self.assertEqual(lg.team_cumulative_stats(full, "OLY", "MAD")[2],
+                         lg.team_cumulative_stats(until_q2, "OLY", "MAD")[2])
+
+
 class EventListTests(unittest.TestCase):
     def test_every_event_is_listed_and_only_new_ones_after_an_index(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

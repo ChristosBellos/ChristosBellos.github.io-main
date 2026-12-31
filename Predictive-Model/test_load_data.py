@@ -171,6 +171,24 @@ class EmptyDatabaseTests(unittest.TestCase):
 
 
 class MigrationTests(unittest.TestCase):
+    def test_rebuild_adds_the_cumulative_columns_to_a_stored_database(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            db = Path(folder) / "live_games.db"
+            lg.collect_game("E2026", 48, db, fetcher=feed_with_home("OLY", "Olympiacos"))
+            connection = sqlite3.connect(db)  # as the previous version left it
+            for key, _, _ in lg.TEAM_STAT_LAYOUT:
+                connection.execute(f"ALTER TABLE game_period_table DROP COLUMN {key}_cum")
+            connection.execute("UPDATE game_period_table SET table_version = 2")
+            connection.commit()
+            connection.close()
+            with self.assertRaises(RuntimeError):
+                ld.load_game_table(db)
+            lg.rebuild_tables(db)
+            frame = ld.load_game_table(db)
+            self.assertEqual(frame.shape, (8, len(ld.COLUMNS)))
+            last = frame[(frame["Team"] == "OLY") & (frame["Period"] == 4)].iloc[0]
+            self.assertEqual((last["PTS"], last["PTS_cum"]), (4, 8))
+
     def test_an_old_database_gets_the_version_column_and_rebuild_rewrites_it(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "live_games.db"
