@@ -34,21 +34,22 @@ class LoadDataTests(unittest.TestCase):
 
     def test_all_seasons_in_one_table_with_unique_game_ids(self) -> None:
         frame = ld.load_game_table(self.db)
-        self.assertEqual(frame.shape[0], 24)  # 3 games x 8 rows
+        self.assertEqual(frame.shape[0], 12)  # 3 games x 4 periods
         self.assertEqual(sorted(frame["Game ID"].unique()), ["E2025-48", "E2026-48", "U2026-48"])
         self.assertEqual(list(frame.columns), ld.COLUMNS)
         self.assertEqual(frame.columns[-1], "Game Result")
-        self.assertEqual(set(frame.groupby("Game ID").size()), {8})
+        self.assertEqual(set(frame.groupby("Game ID").size()), {4})
         one = frame[frame["Game ID"] == "E2026-48"]
-        self.assertEqual(dict(zip(one["Team"].unique(), one.groupby("Team", sort=False)["Game Result"].first())),
-                         {"MAD": 0, "OLY": 1})  # Madrid at home but OLY won 8-5
-        self.assertAlmostEqual(float(one[(one["Team"] == "OLY") & (one["Period"] == 1)]["FG%"].iloc[0]), 100.0)
+        self.assertEqual((set(one["Team_home"]), set(one["Team_away"])), ({"MAD"}, {"OLY"}))
+        self.assertEqual(set(one["Game Result"]), {0})  # Madrid at home, OLY won 8-5
+        self.assertAlmostEqual(float(one[one["Period"] == 1]["FG%_away"].iloc[0]), 100.0)
+        self.assertEqual(set(frame[frame["Game ID"] == "E2025-48"]["Game Result"]), {1})
 
     def test_filters(self) -> None:
-        self.assertEqual(ld.load_game_table(self.db, seasons=[2026]).shape[0], 16)
-        self.assertEqual(ld.load_game_table(self.db, seasons=[2026], competitions=["E"]).shape[0], 8)
-        self.assertEqual(ld.load_game_table(self.db, seasons=["E2025"]).shape[0], 8)
-        self.assertEqual(ld.load_game_table(self.db, competitions=["U"]).shape[0], 8)
+        self.assertEqual(ld.load_game_table(self.db, seasons=[2026]).shape[0], 8)
+        self.assertEqual(ld.load_game_table(self.db, seasons=[2026], competitions=["E"]).shape[0], 4)
+        self.assertEqual(ld.load_game_table(self.db, seasons=["E2025"]).shape[0], 4)
+        self.assertEqual(ld.load_game_table(self.db, competitions=["U"]).shape[0], 4)
 
     def test_live_and_incomplete_games_are_left_out_with_a_reason(self) -> None:
         lg.collect_game("E2026", 49, self.db, fetcher=feed_with_home("OLY", "Olympiacos", live=True))
@@ -66,7 +67,7 @@ class LoadDataTests(unittest.TestCase):
 
     def test_games_stored_by_an_older_version_are_skipped_until_rebuilt(self) -> None:
         connection = sqlite3.connect(self.db)
-        connection.execute("UPDATE game_period_table SET table_version = NULL WHERE season_code = 'E2025'")
+        connection.execute("UPDATE game_period_wide SET table_version = NULL WHERE season_code = 'E2025'")
         connection.commit()
         connection.close()
         with warnings.catch_warnings(record=True):
@@ -75,7 +76,7 @@ class LoadDataTests(unittest.TestCase):
         self.assertEqual(sorted(frame["Game ID"].unique()), ["E2026-48", "U2026-48"])
         self.assertIn("E2025-48", next(iter(frame.attrs["skipped"].values())))
         lg.rebuild_tables(self.db)
-        self.assertEqual(ld.load_game_table(self.db).shape[0], 24)
+        self.assertEqual(ld.load_game_table(self.db).shape[0], 12)
 
     def test_errors_are_explained(self) -> None:
         with self.assertRaises(FileNotFoundError):
@@ -113,7 +114,7 @@ class LoadDataTests(unittest.TestCase):
         frame = ld.load_game_table(self.db)
         text = ld.column_overview(frame)
         self.assertEqual(len(text.splitlines()), len(ld.COLUMNS) + 1)
-        for name in ("Game ID", "Period", "FG%", "ORtg", "Game Result"):
+        for name in ("Game ID", "Period", "FG%_home", "ORtg_cum_away", "Game Result"):
             self.assertIn(name, text)
         self.assertIn("Int64", text)
         self.assertTrue("object" in text or " str " in text)  # text columns: Game ID, Team... (name depends on pandas)
@@ -136,7 +137,7 @@ class CommandLineTests(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 code = lg.main(["rebuild", "--db", str(db)])
             self.assertEqual(code, 0)
-            self.assertIn("Rebuilt the game table of 1 games (8 rows)", out.getvalue())
+            self.assertIn("Rebuilt the game table of 1 games (4 rows)", out.getvalue())
 
     def test_every_command_parses_its_own_arguments(self) -> None:
         import contextlib
@@ -171,49 +172,43 @@ class EmptyDatabaseTests(unittest.TestCase):
 
 
 class MigrationTests(unittest.TestCase):
-    def test_rebuild_adds_the_cumulative_columns_to_a_stored_database(self) -> None:
+    """A database of an earlier version: one row per team in game_period_table, no table with one row per period."""
+
+    @staticmethod
+    def make_old(db: Path) -> None:
+        connection = sqlite3.connect(db)
+        connection.execute("DROP TABLE game_period_wide")
+        connection.execute("CREATE TABLE game_period_table (season_code TEXT, game_code INTEGER, team_code TEXT)")
+        connection.commit()
+        connection.close()
+
+    def test_rebuild_rewrites_stored_games_and_removes_the_old_table(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "live_games.db"
             lg.collect_game("E2026", 48, db, fetcher=feed_with_home("OLY", "Olympiacos"))
-            connection = sqlite3.connect(db)  # as the previous version left it
-            for key, _, _ in lg.TEAM_STAT_LAYOUT:
-                connection.execute(f"ALTER TABLE game_period_table DROP COLUMN {key}_cum")
-            connection.execute("UPDATE game_period_table SET table_version = 2")
-            connection.commit()
-            connection.close()
+            self.make_old(db)
             with self.assertRaises(RuntimeError):
                 ld.load_game_table(db)
-            lg.rebuild_tables(db)
-            frame = ld.load_game_table(db)
-            self.assertEqual(frame.shape, (8, len(ld.COLUMNS)))
-            last = frame[(frame["Team"] == "OLY") & (frame["Period"] == 4)].iloc[0]
-            self.assertEqual((last["PTS"], last["PTS_cum"]), (4, 8))
+            report = lg.rebuild_tables(db)
+            self.assertEqual((report["games"], report["rows"]), (1, 4))
+            self.assertEqual(ld.load_game_table(db).shape, (4, len(ld.COLUMNS)))
+            connection = sqlite3.connect(db)
+            tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            connection.close()
+            self.assertNotIn("game_period_table", tables)
 
-    def test_an_old_database_gets_the_version_column_and_rebuild_rewrites_it(self) -> None:
+    def test_old_games_are_reported_when_new_ones_are_fetched_before_rebuild(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             db = Path(folder) / "live_games.db"
+            lg.collect_game("E2025", 48, db, fetcher=feed_with_home("OLY", "Olympiacos"))
+            self.make_old(db)
             lg.collect_game("E2026", 48, db, fetcher=feed_with_home("OLY", "Olympiacos"))
-            connection = sqlite3.connect(db)
-            connection.execute("ALTER TABLE game_period_table DROP COLUMN table_version")  # as an old database
-            connection.execute("UPDATE game_period_table SET fg_pct = 1.0")  # old scale 0-1
-            connection.commit()
-            connection.close()
-            connection = lg.connect(db)  # opening it migrates it
-            try:
-                columns = {row[1] for row in connection.execute("PRAGMA table_info(game_period_table)")}
-                self.assertIn("table_version", columns)
-            finally:
-                connection.close()
-            report = lg.rebuild_tables(db)
-            self.assertEqual((report["games"], report["rows"]), (1, 8))
-            connection = lg.connect(db)
-            try:
-                versions = {row[0] for row in connection.execute("SELECT table_version FROM game_period_table")}
-                top = connection.execute("SELECT MAX(fg_pct) FROM game_period_table").fetchone()[0]
-            finally:
-                connection.close()
-            self.assertEqual(versions, {lg.TABLE_VERSION})
-            self.assertEqual(top, 100.0)
+            self.assertEqual(ld.database_summary(db)["tables_by_version"], {lg.TABLE_VERSION: 1, "old": 1})
+            with warnings.catch_warnings(record=True):
+                warnings.simplefilter("always")
+                frame = ld.load_game_table(db)
+            self.assertEqual(list(frame["Game ID"].unique()), ["E2026-48"])
+            self.assertEqual(list(frame.attrs["skipped"].values()), [["E2025-48"]])
 
 
 if __name__ == "__main__":

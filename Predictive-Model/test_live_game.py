@@ -217,42 +217,40 @@ class GameTableTests(unittest.TestCase):
             try:
                 rows, source = lg.game_table_rows(connection, "E2026", 48, options.get("include_overtime", False))
                 stored = connection.execute(
-                    "SELECT team_code, period, game_result, points FROM game_period_table ORDER BY home DESC, period"
+                    "SELECT period, team_home, team_away, points_home, points_away, game_result "
+                    "FROM game_period_wide ORDER BY period"
                 ).fetchall()
             finally:
                 connection.close()
             return rows, source, [tuple(r) for r in stored], db
 
-    def test_eight_rows_home_first_and_game_result_on_every_row(self) -> None:
+    def test_one_row_per_period_with_both_teams(self) -> None:
         rows, source, stored, _ = self.rows(feed_with_home("OLY", "Olympiacos"))
         self.assertEqual(source, "feed")
-        self.assertEqual(len(rows), 8)
-        self.assertEqual([(r["Team"], r["Period"]) for r in rows],
-                         [("OLY", 1), ("OLY", 2), ("OLY", 3), ("OLY", 4), ("MAD", 1), ("MAD", 2), ("MAD", 3), ("MAD", 4)])
-        # Game Result belongs to the team of each row: OLY won 8-5, so its rows are 1 and MAD's rows are 0
-        self.assertEqual([r["Game Result"] for r in rows], [1, 1, 1, 1, 0, 0, 0, 0])
-        self.assertEqual(list(rows[0])[-1], "Game Result")  # last column
-        self.assertEqual(rows[3]["PTS"], 4)  # OLY quarter 4: 3FGM + FTM
-        self.assertEqual(rows[0]["Home"], 1)
-        # percentages are on the 0-100 scale: OLY quarter 1 is 1 of 1 from the field
-        self.assertAlmostEqual(rows[0]["FG%"], 100.0)
-        self.assertAlmostEqual(rows[0]["TS%"], 100.0)
-        self.assertIsNone(rows[0]["3P%"])  # no three-point attempt: still empty, not 0
-        self.assertAlmostEqual(rows[0]["ORtg"], 208.3333, places=3)  # ratings are not rescaled
-        self.assertEqual(len(stored), 8)
-        self.assertEqual(stored[0], ("OLY", 1, 1, 2.0))
+        self.assertEqual([r["Period"] for r in rows], [1, 2, 3, 4])
+        self.assertEqual({(r["Team_home"], r["Team_away"]) for r in rows}, {("OLY", "MAD")})
+        self.assertEqual([r["Game Result"] for r in rows], [1, 1, 1, 1])  # the home team won 8-5
+        self.assertEqual(list(rows[0])[-1], "Game Result")
+        self.assertEqual((rows[3]["PTS_home"], rows[3]["PTS_away"]), (4, 0))
+        self.assertEqual((rows[3]["PTS_cum_home"], rows[3]["PTS_cum_away"]), (8, 5))
+        self.assertAlmostEqual(rows[0]["FG%_home"], 100.0)
+        self.assertIsNone(rows[0]["3P%_home"])  # no three-point attempt: still empty, not 0
+        self.assertAlmostEqual(rows[0]["3P%_away"], 100.0)
+        self.assertEqual(len(stored), 4)
+        self.assertEqual(stored[0], (1, "OLY", "MAD", 2.0, 3.0, 1))
 
-    def test_game_result_does_not_depend_on_who_is_at_home(self) -> None:
+    def test_game_result_is_zero_when_the_away_team_wins(self) -> None:
         rows, source, _, _ = self.rows(feed_with_home("MAD", "Real Madrid"))
         self.assertEqual(source, "feed")
-        self.assertEqual(rows[0]["Team"], "MAD")  # MAD at home: first rows
-        self.assertEqual({(r["Team"], r["Game Result"]) for r in rows}, {("MAD", 0), ("OLY", 1)})  # OLY still won
+        self.assertEqual((rows[0]["Team_home"], rows[0]["Team_away"]), ("MAD", "OLY"))
+        self.assertEqual({r["Game Result"] for r in rows}, {0})
+        self.assertEqual((rows[3]["PTS_cum_home"], rows[3]["PTS_cum_away"]), (5, 8))
 
     def test_home_is_matched_by_name_and_otherwise_assumed(self) -> None:
         rows, source, _, _ = self.rows(feed_with_home("XYZ", "Real Madrid Baloncesto"))
-        self.assertEqual((source, rows[0]["Team"]), ("feed", "MAD"))
+        self.assertEqual((source, rows[0]["Team_home"]), ("feed", "MAD"))
         rows, source, _, _ = self.rows(fake_fetch)  # the feed has no games list
-        self.assertEqual((source, rows[0]["Team"]), ("assumed", "OLY"))
+        self.assertEqual((source, rows[0]["Team_home"]), ("assumed", "OLY"))
 
     def test_live_game_has_no_result_yet(self) -> None:
         rows, _, _, _ = self.rows(feed_with_home("OLY", "Olympiacos", live=True))
@@ -261,11 +259,11 @@ class GameTableTests(unittest.TestCase):
     def test_overtime_only_when_asked_but_it_decides_the_result(self) -> None:
         fetcher = feed_with_home("OLY", "Olympiacos", overtime=True)
         rows, _, _, _ = self.rows(fetcher)
-        self.assertEqual(len(rows), 8)
-        # 8-10 after the overtime: MAD won, whatever the periods 1-4 looked like
-        self.assertEqual({(r["Team"], r["Game Result"]) for r in rows}, {("OLY", 0), ("MAD", 1)})
+        self.assertEqual(len(rows), 4)
+        # 8-10 after the overtime: the away team (MAD) won, whatever the periods 1-4 looked like
+        self.assertEqual({r["Game Result"] for r in rows}, {0})
         rows, _, _, _ = self.rows(fetcher, include_overtime=True)
-        self.assertEqual(len(rows), 10)
+        self.assertEqual(len(rows), 5)
         self.assertEqual(sorted({r["Period"] for r in rows}), [1, 2, 3, 4, 5])
 
     def test_dataframe_and_text(self) -> None:
@@ -282,12 +280,13 @@ class GameTableTests(unittest.TestCase):
                 text = lg.format_game_table(lg.game_table_rows(connection, "E2026", 48)[0])
             finally:
                 connection.close()
-        self.assertEqual(frame.shape[0], 8)
+        self.assertEqual(frame.shape[0], 4)
         self.assertEqual(frame.columns[-1], "Game Result")
         for label in ("PTS", "REB", "DREB", "OREB", "AST", "STL", "BLK", "TOV", "PF", "FGM", "2PM", "3PM", "FTM",
                       "FG%", "2P%", "3P%", "FT%", "FGA", "2PA", "3PA", "TS%", "eFG%", "ORB%", "DRB%", "TRB%", "AST%",
                       "TOV%", "STL%", "BLK%", "ORtg", "DRtg"):
-            self.assertIn(label, frame.columns)
+            self.assertIn(label + "_home", frame.columns)
+            self.assertIn(label + "_cum_away", frame.columns)
         self.assertIn("Game Result", text)
 
 
@@ -303,20 +302,18 @@ class CumulativeTests(unittest.TestCase):
                 connection.close()
 
     def test_running_totals_match_the_score_of_the_feed(self) -> None:
-        rows = {(r["Team"], r["Period"]): r for r in self.rows(include_overtime=True)}
         # score at the end of each period in full_game(overtime=True)
-        for period, (oly, mad) in {1: (2, 3), 2: (4, 3), 3: (4, 5), 4: (8, 5), 5: (8, 10)}.items():
-            self.assertEqual((rows["OLY", period]["PTS_cum"], rows["MAD", period]["PTS_cum"]), (oly, mad))
+        self.assertEqual([(r["PTS_cum_home"], r["PTS_cum_away"]) for r in self.rows(include_overtime=True)],
+                         [(2, 3), (4, 3), (4, 5), (8, 5), (8, 10)])
 
     def test_first_period_equals_itself_and_ratios_come_from_sums(self) -> None:
-        rows = {(r["Team"], r["Period"]): r for r in self.rows()}
-        first = rows["OLY", 1]
+        rows = self.rows()
         for _, label, _ in lg.TEAM_STAT_LAYOUT:
-            self.assertEqual(first[label], first[label + "_cum"], label)
-        third = rows["MAD", 3]  # MAD: 1/1 three-pointers in Q1, 1/1 two-pointers in Q3
-        self.assertEqual((third["FGM_cum"], third["FGA_cum"], third["PTS_cum"]), (2, 2, 5))
-        self.assertAlmostEqual(third["eFG%_cum"], 125.0)
-        self.assertEqual(list(third)[-1], "Game Result")
+            for side in lg.SIDES:
+                self.assertEqual(rows[0][f"{label}_{side}"], rows[0][f"{label}_cum_{side}"], label)
+        third = rows[2]  # MAD (away): 1/1 three-pointers in Q1, 1/1 two-pointers in Q3
+        self.assertEqual((third["FGM_cum_away"], third["FGA_cum_away"], third["PTS_cum_away"]), (2, 2, 5))
+        self.assertAlmostEqual(third["eFG%_cum_away"], 125.0)
 
     def test_rebuild_reports_games_whose_totals_differ_from_the_feed_score(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

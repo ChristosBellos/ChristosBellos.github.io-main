@@ -20,17 +20,18 @@ or look at what is stored::
     python load_data.py                # loads the table and shows its first rows
     python load_data.py --columns      # every column with its data type
 
-One row = one team in one period of one game (8 rows per game). Columns:
+One row = one period of one game, with both teams (4 rows per game). Columns:
 
 * ``Game ID``, ``Season Code``, ``Competition``, ``Game Code``: which game. The game code repeats
   from season to season (and between Euroleague and Eurocup), so ONLY ``Game ID`` is unique.
   When you split the data into training and test sets, split by ``Game ID``, never by row:
-  the 8 rows of a game belong together.
-* ``Team``, ``Home`` (1 = home team), ``Period``
-* the statistics of that period alone (PTS, REB, ... FG%, ... TS%, ... ORtg, DRtg); percentages are on the 0-100 scale
-* the same statistics from the start of the game up to the end of that period, with the ending ``_cum``
-  (PTS_cum, FG%_cum, ORtg_cum...). Percentages and ratings are computed from the summed counts.
-* ``Game Result``: 1 if the team of the row won the game, 0 if it lost (always the last column)
+  the 4 rows of a game belong together.
+* ``Period``, ``Team_home``, ``Team_away``
+* the statistics of that period alone for both teams (PTS_home, PTS_away, ... ORtg_home, ORtg_away);
+  percentages are on the 0-100 scale
+* the same statistics from the start of the game up to the end of that period, with ``_cum``
+  (PTS_cum_home, PTS_cum_away...). Percentages and ratings are computed from the summed counts.
+* ``Game Result``: 1 if the home team won, 0 if the away team won (always the last column)
 """
 
 from __future__ import annotations
@@ -42,10 +43,10 @@ from typing import Iterable
 
 import pandas as pd
 
-from live_game import DEFAULT_DB, TABLE_STAT_LAYOUT, TABLE_VERSION
+from live_game import DEFAULT_DB, TABLE_NAME, TABLE_VERSION, WIDE_STAT_LAYOUT
 
-ID_COLUMNS = ["Game ID", "Season Code", "Competition", "Game Code", "Team", "Home", "Period"]
-STAT_COLUMNS = [label for _, label, _ in TABLE_STAT_LAYOUT]
+ID_COLUMNS = ["Game ID", "Season Code", "Competition", "Game Code", "Period", "Team_home", "Team_away"]
+STAT_COLUMNS = [label for _, label, _ in WIDE_STAT_LAYOUT]
 COLUMNS = ID_COLUMNS + STAT_COLUMNS + ["Game Result"]
 PERIODS_PER_GAME = 4  # a complete game has this many periods (overtimes are not counted)
 
@@ -77,7 +78,8 @@ def load_game_table(
 
     Games stored by an earlier version of ``live_game.py`` are skipped with a warning: run
     ``python live_game.py rebuild`` once and they are included. ``frame.attrs["skipped"]`` lists
-    what was left out and why.
+    what was left out and why. ``frame.attrs["assumed_home"]`` lists the games whose home team could
+    not be confirmed (team A is taken as home, which decides the _home/_away columns and Game Result).
     """
     path = Path(db_path) if db_path else DEFAULT_DB
     if not path.exists():
@@ -85,22 +87,22 @@ def load_game_table(
     connection = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)  # read only
     connection.row_factory = sqlite3.Row
     try:
-        columns = {row["name"] for row in connection.execute("PRAGMA table_info(game_period_table)")}
-        if not columns:
-            raise RuntimeError("The database has no game tables yet: download a game with live_game.py fetch.")
-        if "table_version" not in columns or any(key not in columns for key, _, _ in TABLE_STAT_LAYOUT):
+        if not list(connection.execute(f"PRAGMA table_info({TABLE_NAME})")):
             raise RuntimeError(
-                "The database was made by an older live_game.py. Run:  python live_game.py rebuild  "
+                "The database has no table with one row per period yet. Run:  python live_game.py rebuild  "
                 "(no download needed) and load again."
             )
-        stats_sql = ", ".join(f"t.{key} AS [{label}]" for key, label, _ in TABLE_STAT_LAYOUT)
+        stats_sql = ", ".join(f"t.{key} AS [{label}]" for key, label, _ in WIDE_STAT_LAYOUT)
+        # from "games", so that a stored game without rows in the table is reported and not silently missing
         frame = pd.read_sql_query(
             f"""
-            SELECT t.season_code AS [Season Code], g.competition AS [Competition], t.game_code AS [Game Code],
-                   t.team_code AS [Team], t.home AS [Home], t.period AS [Period], {stats_sql},
-                   t.game_result AS [Game Result], t.table_version AS [_version], g.live AS [_live]
-            FROM game_period_table t
-            JOIN games g ON g.season_code = t.season_code AND g.game_code = t.game_code
+            SELECT g.season_code AS [Season Code], g.competition AS [Competition], g.game_code AS [Game Code],
+                   t.period AS [Period], t.team_home AS [Team_home], t.team_away AS [Team_away], {stats_sql},
+                   t.game_result AS [Game Result], t.table_version AS [_version], g.live AS [_live],
+                   COALESCE(s.source, 'assumed') AS [_home_source]
+            FROM games g
+            LEFT JOIN {TABLE_NAME} t ON t.season_code = g.season_code AND t.game_code = g.game_code
+            LEFT JOIN game_sides s ON s.season_code = g.season_code AND s.game_code = g.game_code
             """,
             connection,
         )
@@ -126,7 +128,7 @@ def load_game_table(
     if competitions is not None:
         frame = frame[frame["Competition"].isin({str(c).upper() for c in competitions})]
 
-    drop(frame["_version"].fillna(0) != TABLE_VERSION, "stored by an older version (run: python live_game.py rebuild)")
+    drop(frame["_version"].fillna(0) != TABLE_VERSION, "no current game table (run: python live_game.py rebuild)")
     if finished_only:
         drop((frame["_live"] == 1) | frame["Game Result"].isna(), "not finished (live or level)")
     if not include_overtime:
@@ -136,10 +138,15 @@ def load_game_table(
         incomplete = per_game[per_game < PERIODS_PER_GAME].index
         drop(frame["Game ID"].isin(incomplete), f"fewer than {PERIODS_PER_GAME} periods in the feed")
 
-    frame = frame.sort_values(["Season Code", "Game Code", "Home", "Period"], ascending=[True, True, False, True])
+    assumed = sorted(frame.loc[frame["_home_source"] == "assumed", "Game ID"].unique())
+    frame = frame.sort_values(["Season Code", "Game Code", "Period"])
     frame = frame[COLUMNS].reset_index(drop=True)
-    frame["Game Result"] = frame["Game Result"].astype("Int64")
+    frame = frame.astype({"Period": "int64", "Game Result": "Int64"})
     frame.attrs["skipped"] = skipped
+    frame.attrs["assumed_home"] = assumed
+    if assumed:
+        warnings.warn(f"{len(assumed)} game(s) with an unconfirmed home team (team A taken as home, check Game Result): "
+                      f"{', '.join(assumed[:8])}{' ...' if len(assumed) > 8 else ''}", stacklevel=2)
     for reason, ids in skipped.items():
         warnings.warn(f"{len(ids)} game(s) left out - {reason}: {', '.join(ids[:8])}{' ...' if len(ids) > 8 else ''}",
                       stacklevel=2)
@@ -174,19 +181,20 @@ def database_summary(db_path: Path | str | None = None) -> dict:
             summary["raw_payloads_mb"] = round(
                 connection.execute("SELECT COALESCE(SUM(LENGTH(payload)), 0) FROM raw_payloads").fetchone()[0] / 1_048_576, 1
             )
-        if "game_period_table" in tables:
-            columns = {row["name"] for row in connection.execute("PRAGMA table_info(game_period_table)")}
-            version = "table_version" if "table_version" in columns else "NULL"
-            summary["tables_by_version"] = {
-                (row["v"] if row["v"] is not None else "old"): row["n"]
-                for row in connection.execute(
-                    f"SELECT {version} AS v, COUNT(DISTINCT season_code || '-' || game_code) AS n "
-                    "FROM game_period_table GROUP BY v"
-                )
-            }
+        versions: dict = {}
+        current = 0
+        if TABLE_NAME in tables:
+            for row in connection.execute(
+                f"SELECT table_version AS v, COUNT(DISTINCT season_code || '-' || game_code) AS n FROM {TABLE_NAME} GROUP BY v"
+            ):
+                versions[row["v"]] = row["n"]
+                current += row["n"]
             summary["games_with_overtime_rows"] = connection.execute(
-                "SELECT COUNT(DISTINCT season_code || '-' || game_code) FROM game_period_table WHERE period > 4"
+                f"SELECT COUNT(DISTINCT season_code || '-' || game_code) FROM {TABLE_NAME} WHERE period > 4"
             ).fetchone()[0]
+        if summary["games"] > current:
+            versions["old"] = summary["games"] - current
+        summary["tables_by_version"] = versions
     finally:
         connection.close()
     return summary
@@ -211,7 +219,7 @@ def format_summary(summary: dict) -> str:
     if "tables_by_version" in summary:
         lines.append(f"Games with a game table, by version: {summary['tables_by_version']}  (current = {TABLE_VERSION}; "
                      "'old' = run: python live_game.py rebuild)")
-        lines.append(f"Games with overtime rows in the table: {summary['games_with_overtime_rows']}")
+        lines.append(f"Games with overtime rows in the table: {summary.get('games_with_overtime_rows', 0)}")
     return "\n".join(lines)
 
 
