@@ -5,3 +5,5 @@ __pycache__/
 venv/
 .streamlit/secrets.toml
 Predictive-Model/data/live_games.db
+refresh.log
+refresh-skipped.log
